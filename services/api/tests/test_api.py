@@ -441,3 +441,18 @@ def test_shaded_box_container_growth_scope_and_copy(client: TestClient) -> None:
     assert "ISO 17025" in txt
 
 
+def test_list_documents_filtered_by_ids(client: TestClient) -> None:
+    pdf_bytes = _make_pdf_bytes()
+    id_a = client.post("/api/v1/documents", files={"file": ("user_a.pdf", pdf_bytes, "application/pdf")}).json()["id"]
+    id_b = client.post("/api/v1/documents", files={"file": ("user_b.pdf", pdf_bytes, "application/pdf")}).json()["id"]
+
+    only_a = client.get(f"/api/v1/documents?ids={id_a}").json()
+    assert [d["id"] for d in only_a] == [id_a]
+
+    empty_res = client.get("/api/v1/documents?ids=").json()
+    assert empty_res == []
+
+    both = client.get(f"/api/v1/documents?ids={id_a},{id_b}").json()
+    assert {d["id"] for d in both} == {id_a, id_b}
+
+

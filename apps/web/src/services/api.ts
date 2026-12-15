@@ -30,7 +30,12 @@ async function handleJson<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function listDocuments(): Promise<DocumentListItem[]> {
+export async function listDocuments(docIds?: string[]): Promise<DocumentListItem[]> {
+  if (docIds !== undefined) {
+    if (docIds.length === 0) return [];
+    const res = await fetch(`${BASE}/documents?ids=${encodeURIComponent(docIds.join(","))}`);
+    return handleJson<DocumentListItem[]>(res);
+  }
   const res = await fetch(`${BASE}/documents`);
   return handleJson<DocumentListItem[]>(res);
 }

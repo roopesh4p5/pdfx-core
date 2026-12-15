@@ -26,6 +26,37 @@ import {
 import type { AnyPageElement, DocumentDetail, DocumentListItem, PageIR } from "./types/ir";
 import type { DraftTextPreview } from "./utils/geometry";
 
+const DOC_IDS_STORAGE_KEY = "pdfx_doc_ids";
+const CLIPBOARD_STORAGE_KEY = "pdfx_has_clipboard";
+
+function readLocalDocIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(DOC_IDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDocIds(ids: string[]): void {
+  try {
+    const unique = Array.from(new Set(ids));
+    window.localStorage.setItem(DOC_IDS_STORAGE_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore storage quota/private-mode errors
+  }
+}
+
+function addLocalDocId(docId: string): void {
+  writeLocalDocIds([docId, ...readLocalDocIds()]);
+}
+
+function removeLocalDocId(docId: string): void {
+  writeLocalDocIds(readLocalDocIds().filter((id) => id !== docId));
+}
+
 export const App: React.FC = () => {
   const [docs, setDocs] = useState<DocumentListItem[]>([]);
   const [activeDoc, setActiveDoc] = useState<DocumentDetail | null>(null);
@@ -61,7 +92,15 @@ export const App: React.FC = () => {
 
   const refreshDocList = useCallback(async () => {
     try {
-      setDocs(await listDocuments());
+      const localIds = readLocalDocIds();
+      if (localIds.length === 0) {
+        setDocs([]);
+        return;
+      }
+      const list = await listDocuments(localIds);
+      const existingIds = new Set(list.map((d) => d.id));
+      writeLocalDocIds(localIds.filter((id) => existingIds.has(id)));
+      setDocs(list);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Failed to load documents");
     }
@@ -69,9 +108,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refreshDocList();
-    getClipboard()
-      .then((c) => setClipboard(c))
-      .catch(() => {});
+    try {
+      if (window.localStorage.getItem(CLIPBOARD_STORAGE_KEY)) {
+        getClipboard()
+          .then((c) => setClipboard(c))
+          .catch(() => {});
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }, [refreshDocList]);
 
   const fitToWidth = useCallback((ir: PageIR | null) => {
@@ -134,6 +179,11 @@ export const App: React.FC = () => {
       try {
         const res = await copyElement(activeDoc.id, pageIndex, el.id, scope);
         setClipboard(res);
+        try {
+          if (res.has_item) window.localStorage.setItem(CLIPBOARD_STORAGE_KEY, "1");
+        } catch {
+          // Ignore storage errors
+        }
         notify("success", `Copied ${res.item?.label ?? "item"} — go to any page/doc and click Paste or Cmd+V`);
       } catch (err) {
         notify("error", err instanceof Error ? err.message : "Copy failed");
@@ -209,6 +259,7 @@ export const App: React.FC = () => {
     setLastExportUrl(null);
     try {
       const created = await uploadDocument(file);
+      addLocalDocId(created.id);
       await refreshDocList();
       await loadDocAndPage(created.id, 0);
       notify(
@@ -534,7 +585,12 @@ export const App: React.FC = () => {
                       aria-label={`Delete ${d.file_name}`}
                       onClick={async (e) => {
                         e.stopPropagation();
-                        await deleteDocument(d.id);
+                        removeLocalDocId(d.id);
+                        try {
+                          await deleteDocument(d.id);
+                        } catch {
+                          // Document may already be gone on ephemeral storage
+                        }
                         if (isActive) {
                           setActiveDoc(null);
                           setPageIr(null);

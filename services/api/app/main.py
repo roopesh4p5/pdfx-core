@@ -191,10 +191,13 @@ def unlock_document(document_id: str, req: UnlockRequest) -> Dict[str, Any]:
 
 
 @app.get("/api/v1/documents", response_model=List[DocumentListItem])
-def list_documents() -> List[DocumentListItem]:
+def list_documents(ids: Optional[str] = Query(default=None)) -> List[DocumentListItem]:
     store = get_store()
+    allowed_ids = {x.strip() for x in ids.split(",") if x.strip()} if ids is not None else None
     items = []
     for m in store.list_documents():
+        if allowed_ids is not None and m["id"] not in allowed_ids:
+            continue
         exports = m.get("exports", [])
         is_locked = False
         try:
