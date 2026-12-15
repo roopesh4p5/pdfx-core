@@ -86,3 +86,50 @@ def test_native_replace_and_validated_export(tmp_path: Path) -> None:
     doc.close()
     assert "Final approved v1.0" in text
     assert "Draft status pending approval" not in text
+
+
+def test_insert_delete_and_local_reflow_export(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "orig2.pdf"
+    export_path = tmp_path / "exported2.pdf"
+    _create_sample_pdf(pdf_path, rotate=0)
+
+    parser = HybridPdfParser()
+    meta = parser.inspect_document(pdf_path, "doc3", "asset3", "abc")
+    pages = parser.extract_pages(pdf_path, "doc3")
+    orig_ir = DocumentIR(document=meta, pages=pages)
+
+    # Delete the Draft status block
+    draft_block = next(b for b in orig_ir.pages[0].text_blocks if "Draft status" in b.content)
+    ir_after_del, _ = apply_text_edit_to_ir(
+        orig_ir,
+        page_index=0,
+        element_id=draft_block.id,
+        operation_type="delete_element",
+    )
+
+    # Insert a long wrapping text block (triggers wrap_text_to_width)
+    ir_after_ins, ins_info = apply_text_edit_to_ir(
+        ir_after_del,
+        page_index=0,
+        element_id=None,
+        operation_type="insert_text",
+        new_text="Inserted paragraph that should wrap cleanly onto multiple lines inside the constrained box.",
+        font_size=12.0,
+        fill_color="#1d4ed8",
+        font_weight="bold",
+        bbox=(72.0, 200.0, 250.0, 260.0),
+    )
+    assert ins_info["layout_strategy"] == "insert"
+
+    res = export_pdf_from_ir(pdf_path, orig_ir, ir_after_ins, export_path)
+    assert res["valid"] is True
+
+    doc = pdfium.PdfDocument(str(export_path))
+    tp = doc[0].get_textpage()
+    text = tp.get_text_range()
+    tp.close()
+    doc.close()
+    assert "Draft status pending approval" not in text
+    assert "Inserted paragraph" in text
+    assert "Quarterly Engineering Summary" in text
+

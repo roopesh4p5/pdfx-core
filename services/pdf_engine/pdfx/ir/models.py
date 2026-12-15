@@ -108,6 +108,16 @@ class TextLine(BaseModel):
     spans: List[TextSpan] = Field(default_factory=list)
 
 
+class BoxContainer(BaseModel):
+    """Shaded and/or bordered vector box enclosing a text block (banner, callout, card)."""
+
+    bbox: BBox
+    original_bbox: Optional[BBox] = None
+    fill_color: Optional[str] = None
+    stroke_color: Optional[str] = None
+    stroke_width: float = 0.0
+
+
 class TextBlockElement(BaseModel):
     id: str
     type: Literal["text_block"] = "text_block"
@@ -116,11 +126,13 @@ class TextBlockElement(BaseModel):
     editability: Editability = "native_editable"
     editability_reason: Optional[str] = None
     layout_policy: LayoutPolicy = "flow"
+    role: Literal["body", "header", "footer", "page_number", "ocr_region"] = "body"
     bbox: BBox
     raw_pdf_bbox: BBox
     content: str
     lines: List[TextLine] = Field(default_factory=list)
     style: TextStyle = Field(default_factory=TextStyle)
+    container: Optional[BoxContainer] = None
     source_mapping: SourceMapping = Field(default_factory=SourceMapping)
     confidence: ConfidenceScores
     warnings: List[str] = Field(default_factory=list)
@@ -131,17 +143,75 @@ class ImageElement(BaseModel):
     type: Literal["image"] = "image"
     page_id: str
     source_type: SourceType = "native_pdf"
-    editability: Editability = "limited"
-    editability_reason: Optional[str] = "Image manipulation planned in Milestone 8."
+    editability: Editability = "reconstructed_editable"
+    editability_reason: Optional[str] = None
     layout_policy: LayoutPolicy = "fixed"
     bbox: BBox
     raw_pdf_bbox: BBox
+    original_bbox: Optional[BBox] = None
     width_px: Optional[int] = None
     height_px: Optional[int] = None
     colorspace: Optional[str] = None
     object_name: Optional[str] = None
+    asset_path: Optional[str] = None
+    crop_norm: Optional[Tuple[float, float, float, float]] = None
+    preserve_aspect_ratio: bool = True
     confidence: ConfidenceScores
     warnings: List[str] = Field(default_factory=list)
+
+
+class TableCell(BaseModel):
+    id: str
+    row_index: int
+    col_index: int
+    row_span: int = 1
+    col_span: int = 1
+    bbox: BBox
+    text: str = ""
+    alignment: Literal["left", "center", "right"] = "left"
+    fill_color: Optional[str] = None
+    font_size: float = 10.0
+
+
+class TableElement(BaseModel):
+    id: str
+    type: Literal["table"] = "table"
+    page_id: str
+    source_type: SourceType = "inferred"
+    editability: Editability = "reconstructed_editable"
+    layout_policy: LayoutPolicy = "flow"
+    bbox: BBox
+    original_bbox: Optional[BBox] = None
+    row_count: int
+    col_count: int
+    has_header_row: bool = True
+    col_widths: List[float] = Field(default_factory=list)
+    row_heights: List[float] = Field(default_factory=list)
+    cells: List[TableCell] = Field(default_factory=list)
+    border_color: str = "#334155"
+    confidence: ConfidenceScores
+    warnings: List[str] = Field(default_factory=list)
+
+
+class LinkAnnotationElement(BaseModel):
+    id: str
+    type: Literal["link"] = "link"
+    page_id: str
+    editability: Editability = "limited"
+    editability_reason: Optional[str] = "Hyperlink/annotation preserved during export."
+    bbox: BBox
+    raw_pdf_bbox: BBox
+    uri: Optional[str] = None
+    dest_page: Optional[int] = None
+
+
+class HeaderFooterCandidate(BaseModel):
+    role: Literal["header", "footer", "page_number"]
+    text: str
+    pattern: Optional[str] = None
+    bbox: BBox
+    font_size: float = 10.0
+    confidence: float = 0.85
 
 
 PageClass = Literal[
@@ -161,6 +231,14 @@ class PageIR(BaseModel):
     geometry: PageGeometry
     text_blocks: List[TextBlockElement] = Field(default_factory=list)
     images: List[ImageElement] = Field(default_factory=list)
+    tables: List[TableElement] = Field(default_factory=list)
+    links: List[LinkAnnotationElement] = Field(default_factory=list)
+    header_footer_candidates: List[HeaderFooterCandidate] = Field(default_factory=list)
+    ocr_completed: bool = False
+    is_generated: bool = False
+    is_intentional_blank: bool = False
+    source_page_index: Optional[int] = None
+    ocr_masked_boxes: List[BBox] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
 
 
@@ -173,10 +251,12 @@ class DocumentMetadata(BaseModel):
     page_count: int
     pdf_version: Optional[str] = None
     is_encrypted: bool = False
+    locked: bool = False
     has_digital_signatures: bool = False
     has_acroform: bool = False
+    page_number_pattern: Optional[str] = None
     document_version: int = 1
-    analysis_status: Literal["pending", "completed", "failed"] = "pending"
+    analysis_status: Literal["pending", "locked", "completed", "failed"] = "pending"
     warnings: List[str] = Field(default_factory=list)
 
 

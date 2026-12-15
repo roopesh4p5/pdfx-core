@@ -1,0 +1,14 @@
+.git
+.venv
+data
+apps/web/node_modules
+apps/web/dist
+services/**/__pycache__
+services/**/tests
+sample_documents
+docs
+PDFX_Core_Complete_PRD.html
+agentmemory.md
+12 Device Master File (DMF).pdf
+16 Test reports (safety, EMC, performance, biocompatibility, sterility).pdf
+.DS_Store

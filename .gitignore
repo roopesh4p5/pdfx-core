@@ -25,7 +25,11 @@ tmp/
 .env.*
 !.env.example
 
-# OS / IDE
+# OS / IDE / Deploy
 .DS_Store
 .vscode/
 .idea/
+.vercel/
+agentmemory.md
+12 Device Master File (DMF).pdf
+16 Test reports (safety, EMC, performance, biocompatibility, sterility).pdf

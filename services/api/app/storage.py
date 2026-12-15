@@ -20,8 +20,17 @@ DEFAULT_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 
 def get_data_dir() -> Path:
     env_dir = os.environ.get("PDFX_DATA_DIR")
-    base = Path(env_dir) if env_dir else DEFAULT_DATA_DIR
-    base.mkdir(parents=True, exist_ok=True)
+    if env_dir:
+        base = Path(env_dir)
+    elif os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        base = Path("/tmp/pdfx_data")
+    else:
+        base = DEFAULT_DATA_DIR
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        base = Path("/tmp/pdfx_data")
+        base.mkdir(parents=True, exist_ok=True)
     return base
 
 
@@ -44,8 +53,13 @@ class LocalDocumentStore:
     def working_pdf_path(self, doc_id: str, version: int) -> Path:
         return self._doc_dir(doc_id) / "previews" / f"v{version}.pdf"
 
-    def thumbnail_path(self, doc_id: str, page_index: int) -> Path:
-        return self._doc_dir(doc_id) / "thumbnails" / f"p{page_index}.png"
+    def asset_dir(self, doc_id: str) -> Path:
+        p = self._doc_dir(doc_id) / "assets"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def thumbnail_path(self, doc_id: str, page_index: int, version: int = 1) -> Path:
+        return self._doc_dir(doc_id) / "thumbnails" / f"v{version}_p{page_index}.png"
 
     def export_pdf_path(self, doc_id: str, export_id: str) -> Path:
         safe_exp = Path(export_id).name
@@ -136,3 +150,20 @@ class LocalDocumentStore:
         if not doc_dir.exists():
             raise PdfxError("ELEMENT_NOT_FOUND", f"Document '{doc_id}' not found.", status_code=404)
         shutil.rmtree(doc_dir)
+
+    def clipboard_dir(self) -> Path:
+        p = self.base_dir / "clipboard"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def clipboard_item_path(self) -> Path:
+        return self.clipboard_dir() / "item.json"
+
+    def save_clipboard(self, payload: Dict[str, Any]) -> None:
+        self.clipboard_item_path().write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def load_clipboard(self) -> Optional[Dict[str, Any]]:
+        path = self.clipboard_item_path()
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))

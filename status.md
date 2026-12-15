@@ -32,47 +32,51 @@
 - [x] Document architecture, ADR, IR v1 draft, and API v1 draft
 
 ### Milestone 1 — Upload & Browser Viewer
-- [ ] Initialize `services/pdf_engine` & `services/api` (FastAPI + local disk storage)
-- [ ] Implement PDF upload validation (magic bytes `%PDF-`, parseability, file size/page limits)
-- [ ] Implement immutable original storage + SHA-256 checksum + document list/metadata endpoints
-- [ ] Implement thumbnail & original PDF streaming endpoints
-- [ ] Initialize `apps/web` (React + TypeScript + Vite + PDF.js)
-- [ ] Build upload UI, document list, PDF.js multi-page canvas viewer, thumbnails, page nav, and zoom/fit controls
+- [x] Initialize `services/pdf_engine` & `services/api` (FastAPI + local disk storage in `data/`)
+- [x] Implement PDF upload validation (magic bytes `%PDF-`, parseability, 50 MB / 200-page prototype limits)
+- [x] Implement immutable original storage + SHA-256 checksum + document list/metadata endpoints
+- [x] Implement thumbnail (`pypdfium2`) & original/working PDF streaming endpoints
+- [x] Initialize `apps/web` (React + TypeScript + Vite + PDF.js)
+- [x] Build upload UI, document list, PDF.js multi-page canvas viewer, thumbnails, page nav, and zoom controls
 
 ### Milestone 2 — Parsing & Document IR
-- [ ] Build canonical coordinate geometry module (backend Python + frontend TypeScript) with unit tests for rotations `0/90/180/270` & `CropBox` offsets
-- [ ] Implement `ParserAdapter` (`pdfplumber` + `pikepdf` font/content-stream inspection without trusting rotated `word["size"]`)
-- [ ] Extract `text_block` / `text_line` / `text_span` elements, font/color/spacing metadata, and image bounding boxes
-- [ ] Classify pages (`native_text`, `scanned_image`, `mixed`, `vector_outline`) and element editability
-- [ ] Expose `POST /api/v1/documents/{id}/analysis` & `GET /api/v1/documents/{id}/pages/{index}`
-- [ ] Render interactive element selection bounding boxes aligned over the PDF.js canvas
+- [x] Build canonical coordinate geometry module (backend Python + frontend TypeScript) with unit tests for rotations `0/90/180/270` & `CropBox` offsets
+- [x] Implement `HybridPdfParser` (`pdfplumber` + `pikepdf` font/content-stream inspection with rotation-invariant font size)
+- [x] Extract `text_block` / `text_line` / `text_span` elements, font/color/spacing metadata, and image bounding boxes
+- [x] Classify pages (`native_text`, `scanned_image`, `mixed`, `vector_outline`) and element editability
+- [x] Expose `POST /api/v1/documents/{id}/analysis` & `GET /api/v1/documents/{id}/pages/{index}`
+- [x] Render interactive element selection bounding boxes aligned over the PDF.js canvas
 
 ### Milestone 3 — Text Editing Vertical Slice
-- [ ] Implement element selection & inline text editing UI + formatting toolbar (size, color, alignment, font fallback)
-- [ ] Implement font metric measurement & overflow detection (no silent font shrinking)
-- [ ] Implement hybrid text engine: safe native `pikepdf` content-stream edit where feasible + clean region reconstruction fallback
-- [ ] Implement preview & accept/discard flow
-- [ ] Implement export pipeline + independent `pypdfium2`/`pdfplumber` validation + download
+- [x] Implement element selection & inline text editing UI + formatting controls (size, bold, italic, color)
+- [x] Implement glyph width measurement & overflow detection (no silent font shrinking)
+- [x] Implement hybrid text engine: safe native `pikepdf` content-stream edit where feasible + clean region reconstruction fallback
+- [x] Implement working preview PDF streaming (`GET /api/v1/documents/{id}/working-pdf`)
+- [x] Implement export pipeline + independent `pypdfium2` + `pdfplumber` validation + download
 
 ### Milestone 4 — Undo / Redo & History
-- [ ] Implement versioned IR snapshots & edit operation history (`base_document_version`)
-- [ ] Implement undo / redo endpoints & UI controls
-- [ ] Implement rollback on failed edits/exports
+- [x] Implement versioned IR snapshots & edit operation history (`base_document_version` optimistic concurrency + idempotent `operation_id`)
+- [x] Implement undo / redo endpoints & UI controls (plus `Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`, `Escape`)
+- [x] Implement persistent rollback UI / version browser (`GET /edits`, `POST /rollback`, History drawer)
 
 ### Milestone 5 — OCR for Scanned PDFs (Prototype)
-- [ ] Detect image-only / scanned pages
-- [ ] Integrate OCR adapter (Tesseract / available local OCR) with word/line boxes & confidence
-- [ ] Build OCR review/correction UI highlighting low-confidence text & export reconstructed regions
+- [x] Detect image-only / scanned pages (`page_class == "scanned_image"`)
+- [x] Integrate OCR adapters (`MacOsVisionOcrAdapter`, `TesseractOcrAdapter`, `RapidOcrAdapter`) with word/line boxes & confidence
+- [x] Build OCR review & correction UI highlighting low-confidence text & export region-level reconstructed text cleanly
 
 ### Milestone 6 — Local Reflow & Pagination
-- [ ] Implement local paragraph reflow on text growth/shrinkage
-- [ ] Detect repeated header/footer & page numbering patterns
-- [ ] Generate continuation pages with carried-forward page size/template & numbering
+- [x] Implement local paragraph reflow on text growth/shrinkage (`flow` vs `fixed`/`repeated` policy)
+- [x] Detect repeated header/footer & page numbering patterns (`1, 2, 3`, `01`, `Page X of Y`, Roman)
+- [x] Generate continuation pages with carried-forward page size/template & updated numbering
+- [x] Implement safe blank-page / content-page deletion confirmation guard (`delete_page_safely`)
 
 ### Milestone 7 — Tables (Prototype)
-- [ ] Detect table boundaries/rows/columns with user adjustment controls
-- [ ] Support cell text editing, row/column add/delete, and dimension recalculation
+- [x] Detect bordered table boundaries/rows/columns with confidence scores (`TableElement`)
+- [x] Support cell text editing, row/column add/delete, dimension recalculation, and multi-page header-repeating continuation
 
-### Milestone 8 — Images (Prototype)
-- [ ] Support image selection, move, resize (aspect-ratio preserved), insert, replace, and delete
-- [ ] Preserve unaffected links/annotations/forms where practical
+### Milestone 8 — Images & Links (Prototype)
+- [x] Support image selection, move, resize (aspect-ratio preserved by default), crop, insert, replace, and delete (with PNG alpha `SMask`)
+- [x] Extract & preserve unaffected links/annotations/outlines (`LinkAnnotationElement`)
+
+### Milestone 1 Password Unlock Follow-Up
+- [x] Support authorized password-protected PDFs via optional upload password or `POST /api/v1/documents/{id}/unlock` + UI unlock prompt
