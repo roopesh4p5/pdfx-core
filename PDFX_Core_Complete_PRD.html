@@ -1,0 +1,1939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDFX Core — Complete Product Requirements and Engineering Specification</title>
+</head>
+<body>
+
+<h1>PDFX Core</h1>
+<h2>Complete Product Requirements Document and Engineering Specification</h2>
+
+<p><strong>Document version:</strong> 1.0</p>
+<p><strong>Status:</strong> Baseline specification for technical discovery and phased implementation</p>
+<p><strong>Product type:</strong> Browser-based PDF editor</p>
+<p><strong>Primary implementation audience:</strong> Coding agent, software architect, frontend and backend engineers, QA engineers</p>
+<p><strong>Product direction:</strong> Hybrid PDF editing — preserve original PDF structures and unaffected content wherever practical; intelligently modify, reflow, or reconstruct affected regions/pages when necessary.</p>
+
+<hr>
+
+<h2>Document purpose and instructions</h2>
+
+<p>This document defines the product scope, user experience, functional requirements, technical architecture, data model, processing pipeline, API contracts, security requirements, testing strategy, acceptance criteria, delivery stages, and engineering rules for PDFX Core.</p>
+
+<p>This is a product and engineering baseline, not a claim that every PDF can be edited perfectly. PDF files vary significantly. Some contain real text objects, some contain scanned images, some convert text to vector outlines, and some use complex positioning or unusual font encodings. The implementation must detect these differences, report limitations honestly, and provide safe fallbacks.</p>
+
+<p>The coding agent must not implement the entire system in one unverified step. It must first inspect the repository, propose an architecture, evaluate PDF libraries using representative documents, build a vertical-slice proof of concept, and then implement the product in the milestones defined below.</p>
+
+<p>When a requirement is ambiguous, the coding agent must document the ambiguity and ask for a decision rather than silently making a product decision that could block future implementation.</p>
+
+<h2>Table of contents</h2>
+<ol>
+  <li>Product vision and principles</li>
+  <li>Product scope and exclusions</li>
+  <li>Users, use cases, and workflows</li>
+  <li>Functional requirements</li>
+  <li>PDF document model and technical fundamentals</li>
+  <li>Document analysis and intermediate representation</li>
+  <li>Hybrid editing engine</li>
+  <li>Text editing engine</li>
+  <li>OCR and scanned-document processing</li>
+  <li>Tables and structured content</li>
+  <li>Images and graphics</li>
+  <li>Layout, reflow, and pagination</li>
+  <li>Headers, footers, and page numbering</li>
+  <li>Browser editor requirements</li>
+  <li>Backend architecture and services</li>
+  <li>PDF generation and export</li>
+  <li>API specification</li>
+  <li>Data storage and database model</li>
+  <li>Security, privacy, and document integrity</li>
+  <li>Performance, reliability, and observability</li>
+  <li>Testing and quality strategy</li>
+  <li>Acceptance criteria</li>
+  <li>Milestones and delivery plan</li>
+  <li>Repository and coding standards</li>
+  <li>Technical risks and unknowns</li>
+  <li>Definition of done</li>
+  <li>Instructions to the coding agent</li>
+  <li>Appendices and glossary</li>
+</ol>
+
+<hr>
+
+<h2>1. Product vision and principles</h2>
+
+<h3>1.1 Product vision</h3>
+<p>PDFX Core is a browser-based application for editing existing PDF documents. It should make common PDF editing tasks feel closer to editing a word-processing document while retaining the PDF's original visual design and document properties wherever possible.</p>
+
+<p>The initial focus is text editing. Tables, images, formatting, OCR, layout reflow, and intelligent pagination are supporting capabilities that will be delivered in stages.</p>
+
+<h3>1.2 Initial document categories</h3>
+<ul>
+  <li><strong>Digitally generated PDFs:</strong> PDFs exported from Microsoft Word, Excel, Google Docs, office suites, reporting systems, and similar applications.</li>
+  <li><strong>Scanned PDFs:</strong> PDFs whose pages are images produced by scanners, cameras, or document capture systems.</li>
+  <li><strong>Complex PDFs:</strong> Multi-column reports, nested tables, mixed text and graphics, forms, and documents with non-trivial page layouts.</li>
+  <li><strong>Formal documents:</strong> The system may encounter medical certificates and other official or regulated records. It must support legitimate, authorised correction and annotation workflows without fabricating attestations, signatures, seals, medical findings, or verification marks.</li>
+</ul>
+
+<h3>1.3 Product principles</h3>
+<ol>
+  <li><strong>Preserve before reconstructing.</strong> Keep original objects and unaffected content wherever practical.</li>
+  <li><strong>Correctness before visual convenience.</strong> Do not create an attractive preview that exports incorrect or misleading document content.</li>
+  <li><strong>Never pretend certainty.</strong> Distinguish extracted facts from inferred properties and OCR guesses.</li>
+  <li><strong>Keep text as text.</strong> Do not flatten complete pages into images as the normal editing strategy.</li>
+  <li><strong>Make edits reversible.</strong> Keep originals, edit operations, versions, and rollback paths.</li>
+  <li><strong>Use explicit layout decisions.</strong> Do not silently shrink text, move unrelated content, or delete intentional pages.</li>
+  <li><strong>Validate exported output.</strong> The exported PDF, not just the browser preview, is the final source of truth.</li>
+  <li><strong>Design for replaceable engines.</strong> Keep PDF parsing, OCR, rendering, layout, and writing behind adapters.</li>
+  <li><strong>Deliver incrementally.</strong> Prove each difficult capability on representative documents before expanding scope.</li>
+</ol>
+
+<h3>1.4 Product goals</h3>
+<ul>
+  <li>Upload and view multi-page PDFs in a browser.</li>
+  <li>Analyse PDF structure and identify text, images, tables, and page geometry.</li>
+  <li>Select and edit existing text.</li>
+  <li>Preserve font, size, colour, alignment, and spacing where possible.</li>
+  <li>Insert and delete text.</li>
+  <li>Support scanned PDFs through OCR.</li>
+  <li>Edit tables and images in planned phases.</li>
+  <li>Reflow content when text grows or shrinks.</li>
+  <li>Generate additional pages when content requires them.</li>
+  <li>Carry forward appropriate headers, footers, page numbering, and section formatting.</li>
+  <li>Remove unnecessary blank pages while preserving intentional blank pages.</li>
+  <li>Preview and export valid PDFs.</li>
+  <li>Maintain a recoverable original and edit history.</li>
+</ul>
+
+<h3>1.5 Success measures</h3>
+<p>Success must be measured using a labelled test corpus and repeatable tests. Do not use a single generic visual-similarity score as the only measure.</p>
+<ul>
+  <li>Text extraction correctness.</li>
+  <li>Font and style fidelity where source information is available.</li>
+  <li>Text position and bounding-box accuracy.</li>
+  <li>Layout integrity and absence of unintended overlap or clipping.</li>
+  <li>Preservation of unaffected objects.</li>
+  <li>Correct page count and pagination.</li>
+  <li>Searchability and accessibility of exported text.</li>
+  <li>Successful opening in multiple PDF viewers.</li>
+  <li>OCR accuracy and confidence calibration.</li>
+  <li>Processing time and memory use across defined file-size classes.</li>
+  <li>Recovery from failed or cancelled operations.</li>
+</ul>
+
+<hr>
+
+<h2>2. Product scope and exclusions</h2>
+
+<h3>2.1 In-scope capabilities</h3>
+<ul>
+  <li>Browser-based PDF upload, viewing, navigation, and editing.</li>
+  <li>Digitally generated PDF text extraction and editing.</li>
+  <li>OCR for scanned PDFs.</li>
+  <li>Text formatting and positioning controls.</li>
+  <li>Basic table recognition and editing.</li>
+  <li>Image insertion, replacement, movement, resizing, and deletion.</li>
+  <li>Header/footer and page-number pattern detection.</li>
+  <li>Local layout reflow and page reconstruction.</li>
+  <li>Automatic page creation when content flows beyond the existing page count.</li>
+  <li>Page removal when a page is truly unnecessary and not intentionally blank.</li>
+  <li>Preview, export, validation, undo, redo, and version history.</li>
+</ul>
+
+<h3>2.2 Not required for the first MVP</h3>
+<ul>
+  <li>Perfect semantic reconstruction of every PDF.</li>
+  <li>Perfect editing of text converted to vector outlines.</li>
+  <li>Automatic reconstruction of every chart or diagram.</li>
+  <li>Full Microsoft Word compatibility or DOCX round-tripping.</li>
+  <li>Real-time multi-user co-editing.</li>
+  <li>Native desktop application.</li>
+  <li>Electronic signature issuance or certificate verification.</li>
+  <li>Advanced redaction workflows unless separately designed and security-tested.</li>
+  <li>Automatic translation or rewriting of document contents.</li>
+</ul>
+
+<h3>2.3 Explicit non-goals</h3>
+<p>PDFX Core is not initially a general-purpose desktop publishing system, a medical record system, a certificate authority, a digital-signature provider, or a guarantee that every PDF can be edited as if it were a Word file.</p>
+
+<h3>2.4 Capability classification</h3>
+<p>Every feature must be classified per document and per element:</p>
+<ul>
+  <li><strong>Native editable:</strong> The source PDF contains usable objects that can be modified safely.</li>
+  <li><strong>Reconstructed editable:</strong> The system can reproduce the affected region or page from extracted content.</li>
+  <li><strong>OCR editable:</strong> Text is inferred from an image and can be corrected, but confidence may vary.</li>
+  <li><strong>Limited:</strong> The element can be moved, covered through a legitimate replacement workflow, annotated, or replaced, but not semantically edited.</li>
+  <li><strong>Unsupported:</strong> The system cannot safely perform the requested operation.</li>
+</ul>
+<p>The UI must not label an element as fully editable unless the relevant operation is supported and validated.</p>
+
+<hr>
+
+<h2>3. Users, use cases, and workflows</h2>
+
+<h3>3.1 Primary user</h3>
+<p>A user who needs to make changes to an existing PDF without recreating the whole document in another application.</p>
+
+<h3>3.2 Primary use cases</h3>
+<ul>
+  <li>Correct a typo in an exported report.</li>
+  <li>Replace a paragraph while preserving the original typography.</li>
+  <li>Insert text into an existing document.</li>
+  <li>Delete a text block.</li>
+  <li>Change font size, colour, alignment, or spacing.</li>
+  <li>Correct OCR text in a scanned document.</li>
+  <li>Add or remove rows in a table.</li>
+  <li>Replace a logo or image.</li>
+  <li>Extend a document with additional pages.</li>
+  <li>Remove a genuinely unnecessary trailing blank page.</li>
+  <li>Export and retain a modified version with an edit history.</li>
+</ul>
+
+<h3>3.3 Main user workflow</h3>
+<ol>
+  <li>User opens the application URL.</li>
+  <li>User signs in if authentication is enabled for the deployment.</li>
+  <li>User uploads a PDF.</li>
+  <li>The system validates the file and creates an immutable original asset.</li>
+  <li>The system analyses the document asynchronously.</li>
+  <li>The user sees processing status and any document warnings.</li>
+  <li>The application displays pages in the editor.</li>
+  <li>The user selects an element and makes an edit.</li>
+  <li>The client sends a structured edit operation to the backend.</li>
+  <li>The backend validates the operation and updates the working document model.</li>
+  <li>The layout engine determines whether the change fits, needs reflow, or needs reconstruction.</li>
+  <li>The user previews the result.</li>
+  <li>The user accepts or discards the change.</li>
+  <li>The system exports a new PDF version.</li>
+  <li>The system validates the exported file and provides a download.</li>
+</ol>
+
+<h3>3.4 Error and recovery workflow</h3>
+<ol>
+  <li>Detect the failing operation and capture a safe diagnostic record.</li>
+  <li>Do not overwrite the immutable original.</li>
+  <li>Do not commit a partially written export as the current final version.</li>
+  <li>Mark the operation or job as failed with a stable error code.</li>
+  <li>Allow the user to retry, undo, or return to the last valid version.</li>
+  <li>Do not expose sensitive PDF content in application logs or error messages.</li>
+</ol>
+
+<hr>
+
+<h2>4. Functional requirements</h2>
+
+<h3>4.1 Upload and document management</h3>
+<p><strong>Priority:</strong> MVP</p>
+<ul>
+  <li>Accept PDF files through file selection and drag-and-drop.</li>
+  <li>Validate the file signature and parseability; do not rely only on the filename extension or browser MIME type.</li>
+  <li>Support multi-page PDFs.</li>
+  <li>Enforce configurable upload-size, page-count, processing-time, and resource limits.</li>
+  <li>Show upload progress and processing progress.</li>
+  <li>Allow cancellation where the underlying processing operation can be cancelled safely.</li>
+  <li>Store the original PDF as immutable input.</li>
+  <li>Create separate working and exported versions.</li>
+  <li>Show document name, page count, file size, upload time, and processing status.</li>
+  <li>Provide clear errors for unsupported, encrypted, malformed, or damaged documents.</li>
+  <li>Do not silently remove encryption or bypass document permissions.</li>
+  <li>Support password entry when a password is required and the user is authorised to process the file.</li>
+</ul>
+
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+  <li>A valid PDF can be uploaded and opened.</li>
+  <li>The original file checksum remains unchanged after editing.</li>
+  <li>Every page is represented in the correct order.</li>
+  <li>Unsupported files fail safely with an actionable error.</li>
+  <li>Failed processing never corrupts the original upload.</li>
+</ul>
+
+<h3>4.2 Document analysis</h3>
+<p><strong>Priority:</strong> MVP for native PDFs; later expansion for advanced layout and OCR.</p>
+<p>The analysis engine must inspect the PDF and produce a structured representation of each page and its elements.</p>
+
+<p>For each page, extract or infer:</p>
+<ul>
+  <li>Page index and displayed page number.</li>
+  <li>MediaBox, CropBox, BleedBox, TrimBox, and ArtBox when present.</li>
+  <li>Page width, height, rotation, and user-unit information where applicable.</li>
+  <li>Text spans, glyphs, lines, paragraphs, and blocks when available.</li>
+  <li>Font resource name, base font name, embedded-font status, subset status, and font encoding information when available.</li>
+  <li>Font size, text rendering mode, character spacing, word spacing, horizontal scaling, leading, fill colour, stroke colour, and opacity where recoverable.</li>
+  <li>Text matrices and transformation context where required to reproduce positioning.</li>
+  <li>Text bounding boxes and baseline information.</li>
+  <li>Image XObjects, dimensions, colour space, bit depth, masks, and transformation matrices where available.</li>
+  <li>Vector paths and basic drawing operators where useful for layout understanding.</li>
+  <li>Annotations, form fields, links, and bookmarks as distinct PDF features.</li>
+  <li>Table candidates, rows, columns, cell boundaries, and confidence.</li>
+  <li>Column candidates, reading order, header/footer candidates, and page-number candidates.</li>
+</ul>
+
+<p>Each element must include a stable internal ID, element type, page ID, geometry, extracted content or object metadata, confidence, editability classification, source mapping, and analysis warnings.</p>
+
+<p>The analysis engine must distinguish:</p>
+<ul>
+  <li>Directly extracted data from the PDF.</li>
+  <li>Inferred layout or semantic properties.</li>
+  <li>OCR-derived content.</li>
+  <li>Properties that are unavailable or uncertain.</li>
+</ul>
+
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+  <li>Text blocks are associated with the correct page.</li>
+  <li>Bounding boxes align with rendered page content within a measured tolerance.</li>
+  <li>Page rotation and CropBox offsets are represented correctly.</li>
+  <li>Missing font information is represented as unknown rather than guessed as fact.</li>
+  <li>Analysis results include confidence and warnings for uncertain detections.</li>
+</ul>
+
+<h3>4.3 Text editing</h3>
+<p><strong>Priority:</strong> MVP</p>
+
+<p>Users must be able to:</p>
+<ul>
+  <li>Select an existing text block or text run.</li>
+  <li>Replace selected text.</li>
+  <li>Insert a new text block.</li>
+  <li>Delete a text block.</li>
+  <li>Edit content within a selected block.</li>
+  <li>Change font family when an appropriate font is available and licensing permits use.</li>
+  <li>Change font size.</li>
+  <li>Toggle bold, italic, and underline where supported.</li>
+  <li>Change fill colour and, where supported, stroke colour.</li>
+  <li>Change horizontal alignment.</li>
+  <li>Adjust line spacing and paragraph spacing.</li>
+  <li>Adjust character and word spacing where supported.</li>
+  <li>Adjust text box dimensions and position.</li>
+  <li>Control wrapping and line breaks.</li>
+  <li>View warnings when the source font or text encoding cannot be reproduced.</li>
+</ul>
+
+<p><strong>Text preservation rules:</strong></p>
+<ol>
+  <li>Attempt a safe native replacement when the original content can be identified and removed correctly.</li>
+  <li>Preserve the original font, size, colour, and text state when the replacement fits and the font is usable.</li>
+  <li>If the text is longer, measure the replacement using the actual selected font and relevant text-state parameters.</li>
+  <li>Try local reflow within the allowed layout region.</li>
+  <li>Do not silently shrink the font, compress characters, or overlap adjacent content.</li>
+  <li>If local reflow is unsafe, offer or perform the configured reconstruction strategy.</li>
+  <li>Preserve unrelated objects wherever practical.</li>
+  <li>Show a warning when a font substitution or reconstruction may change appearance.</li>
+  <li>Keep replacement text as searchable text where technically possible.</li>
+</ol>
+
+<p><strong>Important implementation rule:</strong> One visible sentence is not necessarily one PDF text object. A PDF may draw individual glyphs or fragments using multiple text operators, matrices, font resources, and spacing adjustments. The editing engine must not assume that one visible line maps to one text operator.</p>
+
+<h3>4.4 Formatting and text properties</h3>
+<p>Represent formatting as structured properties rather than relying only on CSS styles in the browser.</p>
+<ul>
+  <li>Font family and source font reference.</li>
+  <li>Font size in PDF points.</li>
+  <li>Font weight and style, with source confidence.</li>
+  <li>Fill and stroke colours.</li>
+  <li>Text rendering mode.</li>
+  <li>Character spacing.</li>
+  <li>Word spacing.</li>
+  <li>Horizontal scaling.</li>
+  <li>Leading.</li>
+  <li>Text rise where applicable.</li>
+  <li>Text alignment and line layout.</li>
+  <li>Opacity and blend context where supported.</li>
+  <li>Text box padding and internal layout settings for reconstructed content.</li>
+</ul>
+
+<p>The editor must distinguish properties that belong to the original PDF text state from properties introduced by the reconstructed layout engine.</p>
+
+<h3>4.5 OCR and scanned PDFs</h3>
+<p><strong>Priority:</strong> Phase 2</p>
+<ul>
+  <li>Detect pages that have no usable text layer or are primarily raster images.</li>
+  <li>Render page images at a configurable OCR resolution.</li>
+  <li>Apply orientation detection and deskewing when useful.</li>
+  <li>Run OCR and retain word-level or line-level bounding boxes where available.</li>
+  <li>Preserve OCR confidence and language information.</li>
+  <li>Group words into lines, paragraphs, and reading order.</li>
+  <li>Detect table and column candidates where supported.</li>
+  <li>Allow the user to correct OCR output.</li>
+  <li>Keep the original scan as an immutable background source.</li>
+  <li>Reconstruct only the affected region or page when exporting corrected content.</li>
+  <li>Warn that OCR text is an interpretation of the image, not the original embedded text.</li>
+</ul>
+
+<p>OCR must not silently alter low-confidence names, dates, identifiers, monetary values, or other critical fields. The UI should make low-confidence areas easy to review.</p>
+
+<p>For a scanned-page correction, the system must define how the old visual text is removed or obscured in the output. A white patch may be used as part of a legitimate reconstruction only if the underlying exported content is also handled correctly for the requested operation. This must not be confused with secure redaction. Secure redaction is a separate operation requiring removal of underlying content and verification that it cannot be recovered.</p>
+
+<h3>4.6 Table editing</h3>
+<p><strong>Priority:</strong> Phase 2</p>
+<ul>
+  <li>Detect table candidates and estimate table boundaries.</li>
+  <li>Allow user confirmation or correction of detected rows, columns, and cells.</li>
+  <li>Select and edit individual cells.</li>
+  <li>Add and delete rows.</li>
+  <li>Add and delete columns.</li>
+  <li>Adjust row heights and column widths.</li>
+  <li>Set cell alignment and vertical alignment.</li>
+  <li>Adjust cell padding and text wrapping.</li>
+  <li>Preserve or configure borders and cell background fills.</li>
+  <li>Support merged cells in the internal model even if full UI support is deferred.</li>
+  <li>Recalculate table dimensions after changes.</li>
+  <li>Detect tables that continue across pages.</li>
+  <li>Repeat table header rows on continuation pages when appropriate.</li>
+</ul>
+
+<p>Do not classify every aligned set of text as a table automatically. Table detection must have confidence, and the user must be able to correct the structure.</p>
+
+<h3>4.7 Image and graphics editing</h3>
+<p><strong>Priority:</strong> Phase 3</p>
+<ul>
+  <li>Identify raster image objects and their placement.</li>
+  <li>Select an image region.</li>
+  <li>Insert an image.</li>
+  <li>Replace an image.</li>
+  <li>Move and resize an image.</li>
+  <li>Preserve aspect ratio by default.</li>
+  <li>Allow deliberate cropping when supported.</li>
+  <li>Delete an image object.</li>
+  <li>Preserve resolution and colour characteristics where possible.</li>
+  <li>Handle image masks and transparency where supported.</li>
+  <li>Distinguish raster images from vector paths and text converted to outlines.</li>
+</ul>
+
+<p>Logos should not be stretched by default. The system should preserve their aspect ratio and warn if replacement dimensions or resolution may reduce quality.</p>
+
+<h3>4.8 Annotations, links, and forms</h3>
+<p><strong>Priority:</strong> Later phase unless required by initial sample documents</p>
+<ul>
+  <li>Detect annotations separately from page content.</li>
+  <li>Preserve hyperlinks when unaffected.</li>
+  <li>Preserve bookmarks and document outline when possible.</li>
+  <li>Detect AcroForm fields and identify them as form fields rather than ordinary page text.</li>
+  <li>Do not silently flatten or remove interactive fields.</li>
+  <li>Document support and limitations for XFA forms separately.</li>
+</ul>
+
+<hr>
+
+<h2>5. PDF document model and technical fundamentals</h2>
+
+<h3>5.1 PDF is a drawing format, not inherently a word-processing format</h3>
+<p>A PDF page generally describes positioned text, images, vector paths, and graphics state. It does not necessarily store paragraphs, sentences, tables, or semantic sections in the way a word processor does.</p>
+
+<p>The system must therefore infer higher-level structures from low-level PDF objects and geometry. Inference can be uncertain. The architecture must retain the original low-level information alongside the inferred document model.</p>
+
+<h3>5.2 Core PDF structures</h3>
+<ul>
+  <li><strong>Header:</strong> Identifies the PDF version.</li>
+  <li><strong>Catalog:</strong> Root document object.</li>
+  <li><strong>Pages tree:</strong> Organises page objects.</li>
+  <li><strong>Page objects:</strong> Contain page boxes, resources, rotation, and content references.</li>
+  <li><strong>Content streams:</strong> Contain drawing and text operators.</li>
+  <li><strong>Resources:</strong> Include fonts, images, colour spaces, patterns, and graphics states.</li>
+  <li><strong>Font objects:</strong> Define font programs, encodings, widths, descriptors, and mappings.</li>
+  <li><strong>XObjects:</strong> Include reusable image and form objects.</li>
+  <li><strong>Annotations:</strong> Store comments, links, widgets, and other interactive elements.</li>
+  <li><strong>Cross-reference data:</strong> Locates indirect objects.</li>
+  <li><strong>Trailer:</strong> Points to the catalog and document-level information.</li>
+</ul>
+
+<h3>5.3 Common content-stream operators</h3>
+<table border="1" cellpadding="5" cellspacing="0">
+  <thead><tr><th>Operator</th><th>Purpose</th><th>Engineering relevance</th></tr></thead>
+  <tbody>
+    <tr><td>BT / ET</td><td>Begin and end a text object</td><td>Text object boundaries</td></tr>
+    <tr><td>Tf</td><td>Select font and size</td><td>Font state</td></tr>
+    <tr><td>Tm</td><td>Set text matrix</td><td>Text positioning and transformations</td></tr>
+    <tr><td>Td / TD</td><td>Move text position</td><td>Text line positioning</td></tr>
+    <tr><td>Tj</td><td>Show text</td><td>Text drawing</td></tr>
+    <tr><td>TJ</td><td>Show text with spacing adjustments</td><td>Glyph positioning and kerning-like adjustments</td></tr>
+    <tr><td>Tc</td><td>Set character spacing</td><td>Text width calculation</td></tr>
+    <tr><td>Tw</td><td>Set word spacing</td><td>Text width calculation</td></tr>
+    <tr><td>Tz</td><td>Set horizontal scaling</td><td>Text width and appearance</td></tr>
+    <tr><td>TL</td><td>Set text leading</td><td>Line progression</td></tr>
+    <tr><td>Tr</td><td>Set text rendering mode</td><td>Fill, stroke, clipping, and visibility</td></tr>
+    <tr><td>cm</td><td>Concatenate transformation matrix</td><td>Graphics coordinate transformation</td></tr>
+    <tr><td>Do</td><td>Draw XObject</td><td>Images and reusable form objects</td></tr>
+    <tr><td>re</td><td>Append rectangle path</td><td>Shapes and clipping regions</td></tr>
+    <tr><td>rg / RG</td><td>Set RGB fill/stroke colour</td><td>Colour state</td></tr>
+    <tr><td>q / Q</td><td>Save and restore graphics state</td><td>State scoping</td></tr>
+  </tbody>
+</table>
+
+<p>The coding agent is not required to write a complete PDF interpreter from scratch. Use a proven PDF library for parsing and writing, and build PDFX Core's document understanding and layout intelligence above it.</p>
+
+<h3>5.4 Page boxes and rotation</h3>
+<p>Every page may have different page boxes and rotation. The editor must not assume that all pages are A4, portrait, or share the same CropBox.</p>
+<ul>
+  <li>Read and retain MediaBox and CropBox.</li>
+  <li>Respect page rotation.</li>
+  <li>Respect inherited page attributes where applicable.</li>
+  <li>Convert between PDF user space, renderer coordinates, and browser viewport coordinates using tested transformation functions.</li>
+  <li>Retain the original page geometry unless the user explicitly changes it or page reconstruction requires a documented choice.</li>
+</ul>
+
+<h3>5.5 Fonts and text encoding</h3>
+<p>PDF fonts may be embedded, subsetted, standard, Type 0, Type 1, TrueType, CID-based, or represented through unusual encodings. A visible font label does not guarantee that a matching editable font file is available.</p>
+<ul>
+  <li>Inspect font dictionaries and descriptors where supported.</li>
+  <li>Detect embedded and subset fonts.</li>
+  <li>Retain character-to-glyph mapping information where available.</li>
+  <li>Do not assume Unicode extraction is always correct.</li>
+  <li>Do not assume the font's displayed name identifies a legally usable font file.</li>
+  <li>Use a measured fallback/substitution policy.</li>
+  <li>Warn users when a font cannot be reproduced exactly.</li>
+  <li>Never silently claim exact font preservation after substitution.</li>
+</ul>
+
+<h3>5.6 Coordinate transformations</h3>
+<p>PDF coordinates, rendered page coordinates, CSS pixels, and device pixels are different coordinate spaces. The system must have a single tested geometry module responsible for conversion.</p>
+
+<p>A common affine transformation can be represented as:</p>
+<pre>
+[ x' ]   [ a  c  e ] [ x ]
+[ y' ] = [ b  d  f ] [ y ]
+[ 1  ]   [ 0  0  1 ] [ 1 ]
+</pre>
+
+<p>Implementation must account for:</p>
+<ul>
+  <li>PDF user-space origin and axis direction.</li>
+  <li>MediaBox and CropBox offsets.</li>
+  <li>Page rotation.</li>
+  <li>Renderer scale and viewport offsets.</li>
+  <li>Browser zoom and device pixel ratio.</li>
+  <li>Nested graphics transformations.</li>
+  <li>Text matrices and font-space transformations.</li>
+</ul>
+
+<p>Required geometry functions should include PDF-to-viewport, viewport-to-PDF, page-local-to-document, and bounding-box transformation. All functions must have unit tests for all supported rotations and non-zero page-box origins.</p>
+
+<hr>
+
+<h2>6. Document analysis and intermediate representation</h2>
+
+<h3>6.1 Purpose of the IR</h3>
+<p>The Intermediate Representation (IR) is the canonical structured model used by the editor and layout engine. It must preserve links to original PDF objects and must not be tied to a specific PDF library's internal classes.</p>
+
+<h3>6.2 IR design principles</h3>
+<ul>
+  <li>Use stable IDs for documents, pages, and elements.</li>
+  <li>Store coordinates in a documented canonical coordinate system.</li>
+  <li>Retain original source references when available.</li>
+  <li>Separate extracted properties from inferred properties.</li>
+  <li>Store confidence and provenance.</li>
+  <li>Represent text as blocks, lines, spans, and glyph-level data when needed.</li>
+  <li>Represent tables as structured rows and cells, not only drawn rectangles.</li>
+  <li>Represent images separately from text.</li>
+  <li>Represent page layout regions and relationships.</li>
+  <li>Support edit operations without mutating the immutable source.</li>
+  <li>Support schema versioning and migration.</li>
+</ul>
+
+<h3>6.3 Illustrative document schema</h3>
+<pre>
+{
+  "schema_version": "1.0",
+  "document": {
+    "id": "document-id",
+    "original_asset_id": "asset-id",
+    "file_name": "source.pdf",
+    "page_count": 2,
+    "pdf_version": "1.7",
+    "metadata": {},
+    "analysis_status": "completed"
+  },
+  "pages": [
+    {
+      "id": "page-id-1",
+      "index": 0,
+      "geometry": {
+        "media_box": [0, 0, 595.28, 841.89],
+        "crop_box": [0, 0, 595.28, 841.89],
+        "rotation": 0,
+        "user_unit": 1
+      },
+      "layout_regions": [],
+      "elements": [
+        {
+          "id": "element-id-1",
+          "type": "text_block",
+          "source_type": "native_pdf",
+          "editability": "native_editable",
+          "bbox": [50, 100, 300, 130],
+          "content": "Example heading",
+          "style": {
+            "font_resource": "F1",
+            "font_name": "ExampleFont",
+            "font_size": 16,
+            "font_weight": "bold",
+            "italic": false,
+            "fill_color": "#000000",
+            "alignment": "left"
+          },
+          "source_mapping": {
+            "object_id": null,
+            "content_stream_id": null,
+            "operator_range": null
+          },
+          "confidence": {
+            "overall": 0.98,
+            "text": 1.0,
+            "geometry": 0.98,
+            "style": 0.9
+          },
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
+</pre>
+
+<p>This is an illustrative shape, not a final database contract. The engineering team must define a typed schema with explicit coordinate conventions, nullable properties, validation rules, and migration strategy.</p>
+
+<h3>6.4 Required IR element types</h3>
+<ul>
+  <li>text_block</li>
+  <li>text_line</li>
+  <li>text_span</li>
+  <li>glyph_run (optional, for high-fidelity editing)</li>
+  <li>image</li>
+  <li>vector_shape</li>
+  <li>table</li>
+  <li>table_row</li>
+  <li>table_cell</li>
+  <li>link</li>
+  <li>annotation</li>
+  <li>form_field</li>
+  <li>header_candidate</li>
+  <li>footer_candidate</li>
+  <li>page_number_candidate</li>
+  <li>layout_region</li>
+</ul>
+
+<h3>6.5 Source mapping</h3>
+<p>For native PDF content, retain enough source mapping to identify the original object, content stream, resource, and operator range when the chosen parser exposes this information. If exact operator-level mapping is not possible, record the limitation and use a region-level reconstruction strategy.</p>
+
+<p>Never fabricate source object IDs. Source mappings may be unavailable for OCR content or reconstructed elements.</p>
+
+<h3>6.6 Confidence model</h3>
+<p>Use separate confidence values rather than one opaque score:</p>
+<ul>
+  <li>Text recognition confidence.</li>
+  <li>Geometry confidence.</li>
+  <li>Font identification confidence.</li>
+  <li>Reading-order confidence.</li>
+  <li>Table-structure confidence.</li>
+  <li>Header/footer classification confidence.</li>
+  <li>Overall editability confidence.</li>
+</ul>
+<p>Define confidence calibration using labelled examples. A score must have a documented interpretation and must not be presented as a probability unless calibrated accordingly.</p>
+
+<hr>
+
+<h2>7. Hybrid editing engine</h2>
+
+<h3>7.1 Editing strategy</h3>
+<p>PDFX Core uses hybrid editing. It preserves original PDF objects where practical and reconstructs only the content that cannot be modified safely. The user has indicated that full-page reconstruction is acceptable when needed to maintain consistency, while text editing remains the main focus.</p>
+
+<h3>7.2 Editing decision order</h3>
+<ol>
+  <li>Validate the requested edit and its permissions.</li>
+  <li>Identify the target element and source mapping.</li>
+  <li>Determine whether the target is native text, OCR text, image content, vector outline, or another element type.</li>
+  <li>Determine whether the original content can be safely changed without damaging unrelated objects.</li>
+  <li>Attempt native in-place replacement if safe and supported.</li>
+  <li>Measure replacement text using the selected font and text state.</li>
+  <li>If the content no longer fits, test local reflow within the layout region.</li>
+  <li>If local reflow is unsafe, reconstruct the affected region or page.</li>
+  <li>If content flows between pages, recalculate the affected section's pagination.</li>
+  <li>Render the result and run validation checks.</li>
+  <li>Commit only after validation succeeds or the user explicitly accepts a disclosed warning.</li>
+</ol>
+
+<h3>7.3 Edit operation transaction</h3>
+<p>Each edit should be handled as a transaction:</p>
+<ol>
+  <li>Capture the current working version identifier.</li>
+  <li>Validate operation schema and target element version.</li>
+  <li>Create an operation record.</li>
+  <li>Apply the operation to a working IR copy or transaction state.</li>
+  <li>Run affected-region layout calculations.</li>
+  <li>Generate a preview artifact.</li>
+  <li>Run validation.</li>
+  <li>Commit the new working version only if the operation succeeds.</li>
+  <li>Otherwise roll back and retain the previous valid version.</li>
+</ol>
+
+<h3>7.4 Conflict detection</h3>
+<p>If an edit targets an element that has changed since the editor loaded it, reject or reconcile the operation using a version check. Do not silently overwrite a newer edit.</p>
+
+<h3>7.5 Undo and redo</h3>
+<ul>
+  <li>Every committed edit must be reversible where technically possible.</li>
+  <li>Store operations as structured commands with before/after values or use version snapshots.</li>
+  <li>Undo must restore the prior valid state.</li>
+  <li>Redo must reapply the operation deterministically.</li>
+  <li>Undo/redo must include page creation, page deletion, table changes, image changes, and layout reconstruction.</li>
+  <li>Define a retention policy for operation history and large snapshots.</li>
+</ul>
+
+<hr>
+
+<h2>8. Text editing engine — detailed requirements</h2>
+
+<h3>8.1 Selection model</h3>
+<ul>
+  <li>Support element-level selection as the initial interaction.</li>
+  <li>Support text-span selection where extraction and source mapping permit.</li>
+  <li>Display a selection outline based on transformed PDF geometry.</li>
+  <li>Allow keyboard navigation between editable elements.</li>
+  <li>Distinguish selection, text editing, moving, resizing, and formatting modes.</li>
+  <li>Show a clear indication when the selected content is OCR-derived or reconstructed.</li>
+</ul>
+
+<h3>8.2 Text measurement</h3>
+<p>Before committing a replacement, calculate the rendered width and height using the actual font metrics and text state when available.</p>
+<ul>
+  <li>Use font glyph advances or a reliable font measurement API.</li>
+  <li>Account for character spacing and word spacing.</li>
+  <li>Account for horizontal scaling.</li>
+  <li>Account for text rise and transformation matrices when relevant.</li>
+  <li>Account for line leading and wrapping.</li>
+  <li>Account for writing direction and vertical writing where supported.</li>
+  <li>Record when measurement uses a substituted font rather than the original font.</li>
+</ul>
+
+<h3>8.3 Text fitting policy</h3>
+<p>When text is replaced:</p>
+<ol>
+  <li>Try the original style and original text region.</li>
+  <li>If it overflows, evaluate available whitespace and layout constraints.</li>
+  <li>Try a wider or taller text box only if the layout region permits it.</li>
+  <li>Try local reflow within the paragraph or table cell.</li>
+  <li>Do not automatically reduce font size below the original value without an explicit user setting or confirmation.</li>
+  <li>Do not squeeze text through extreme horizontal scaling.</li>
+  <li>If the layout cannot accommodate the content, propose reconstruction or page flow.</li>
+</ol>
+
+<h3>8.4 Text deletion and replacement correctness</h3>
+<p>For native PDF text, the system must understand how the original text is represented and choose a safe modification method. If direct removal is unsafe, reconstruct the affected region. The system must not leave hidden duplicate text behind when the user expects a replacement.</p>
+
+<p>Covering visible text is not secure redaction. If a user requests redaction, that operation must use a separate secure-redaction pipeline that removes the underlying text and related recoverable content and verifies the result by parsing and searching the output.</p>
+
+<h3>8.5 Font fallback policy</h3>
+<ul>
+  <li>Prefer the original embedded font when permitted and technically usable.</li>
+  <li>Otherwise search for an available compatible font only under a documented substitution policy.</li>
+  <li>Compare metrics before accepting a substitute.</li>
+  <li>Warn when the replacement font changes text width or appearance.</li>
+  <li>Allow the user to choose an available font when exact reproduction is impossible.</li>
+  <li>Do not package or embed fonts without checking their licence.</li>
+</ul>
+
+<hr>
+
+<h2>9. OCR and scanned-document processing</h2>
+
+<h3>9.1 Scan classification</h3>
+<p>Classify pages independently. A PDF may contain a mixture of native text pages and scanned image pages.</p>
+<p>Possible page classes:</p>
+<ul>
+  <li>Primarily native text.</li>
+  <li>Primarily scanned image.</li>
+  <li>Mixed text and scanned image.</li>
+  <li>Vector-outline or non-extractable text.</li>
+  <li>Unknown or unsupported.</li>
+</ul>
+
+<h3>9.2 OCR pipeline</h3>
+<ol>
+  <li>Render page or image at a configurable resolution.</li>
+  <li>Detect page orientation.</li>
+  <li>Deskew where appropriate.</li>
+  <li>Apply optional denoising and contrast correction.</li>
+  <li>Identify language or use user-selected language settings.</li>
+  <li>Run OCR.</li>
+  <li>Retain word/line boxes and confidence.</li>
+  <li>Group into blocks and reading order.</li>
+  <li>Detect likely columns and tables.</li>
+  <li>Store OCR output as a separate layer in the IR.</li>
+  <li>Expose uncertain content for user correction.</li>
+</ol>
+
+<h3>9.3 OCR review interface</h3>
+<ul>
+  <li>Show the original page image.</li>
+  <li>Show detected text regions.</li>
+  <li>Allow selection of a region and correction of its text.</li>
+  <li>Show low-confidence warnings.</li>
+  <li>Allow the user to mark a detection as incorrect or non-text.</li>
+  <li>Preserve original scan data.</li>
+  <li>Show which text will be reconstructed in the export.</li>
+</ul>
+
+<h3>9.4 OCR limitations</h3>
+<ul>
+  <li>Handwriting may not be reliably recognised.</li>
+  <li>Low-resolution or blurred scans may be unreliable.</li>
+  <li>Stamps, signatures, seals, and overlapping marks may confuse OCR.</li>
+  <li>Tables and multi-column layouts can produce incorrect reading order.</li>
+  <li>OCR does not recover the original font with certainty.</li>
+</ul>
+
+<hr>
+
+<h2>10. Tables and structured content</h2>
+
+<h3>10.1 Table data model</h3>
+<p>A table should contain a table bounding box, rows, columns, cells, border information, padding, text properties, and relationships to the source elements.</p>
+
+<h3>10.2 Cell model</h3>
+<ul>
+  <li>Stable cell ID.</li>
+  <li>Row and column index.</li>
+  <li>Row span and column span.</li>
+  <li>Cell bounding box.</li>
+  <li>Text content and text runs.</li>
+  <li>Horizontal and vertical alignment.</li>
+  <li>Padding.</li>
+  <li>Border properties.</li>
+  <li>Fill colour.</li>
+  <li>Text wrapping and overflow state.</li>
+  <li>Source mapping and confidence.</li>
+</ul>
+
+<h3>10.3 Table pagination</h3>
+<ul>
+  <li>Detect when a table exceeds the available page area.</li>
+  <li>Continue rows on the next page where the document layout allows.</li>
+  <li>Repeat header rows where detected or configured.</li>
+  <li>Avoid splitting a row unless permitted by the table layout policy.</li>
+  <li>Preserve column widths across continuation pages where possible.</li>
+  <li>Handle a table that begins or ends within a multi-column layout only when the layout engine can preserve reading order.</li>
+</ul>
+
+<h3>10.4 Table confidence and user correction</h3>
+<p>Table detection must not be treated as guaranteed. Provide a way to adjust the detected table boundary, row separators, column separators, merged cells, and header rows.</p>
+
+<hr>
+
+<h2>11. Images and graphics</h2>
+
+<h3>11.1 Image properties</h3>
+<p>Retain image dimensions, source object, colour space, bit depth, masks, transparency, transformation matrix, bounding box, and resolution metadata where available.</p>
+
+<h3>11.2 Image operations</h3>
+<ul>
+  <li>Insert an image from an allowed upload format.</li>
+  <li>Replace a selected image.</li>
+  <li>Move an image.</li>
+  <li>Resize while preserving aspect ratio by default.</li>
+  <li>Crop when supported.</li>
+  <li>Delete an image.</li>
+  <li>Maintain appropriate image resolution.</li>
+  <li>Preserve transparency where supported.</li>
+</ul>
+
+<h3>11.3 Vector graphics</h3>
+<p>Vector paths are not the same as raster images. Initial support may be limited to preservation and basic region-level reconstruction. Do not claim arbitrary vector editing until path selection, grouping, transforms, clipping, and paint state are implemented and tested.</p>
+
+<hr>
+
+<h2>12. Layout, reflow, and pagination</h2>
+
+<h3>12.1 Layout model</h3>
+<p>Use a layout model that describes constraints and relationships, not just absolute coordinates. Original PDF elements still need their absolute geometry, but reconstructed content needs rules that describe how it can flow.</p>
+
+<p>Suggested layout policies:</p>
+<ul>
+  <li><strong>Fixed:</strong> Element should remain at its original position and size.</li>
+  <li><strong>Flexible:</strong> Element may resize within defined limits.</li>
+  <li><strong>Flow:</strong> Element participates in paragraph, table, or column flow.</li>
+  <li><strong>Protected:</strong> Element should not be moved or changed automatically.</li>
+  <li><strong>Repeated:</strong> Element is a recurring header, footer, or table heading.</li>
+</ul>
+
+<h3>12.2 Layout regions</h3>
+<p>Identify page regions such as title area, header, footer, main content, columns, sidebars, tables, and figures. Regions may be inferred and must include confidence and source information.</p>
+
+<h3>12.3 Text growth</h3>
+<p>When a text block grows:</p>
+<ol>
+  <li>Measure the new content.</li>
+  <li>Check the original text box.</li>
+  <li>Check permitted expansion directions.</li>
+  <li>Check nearby objects and protected regions.</li>
+  <li>Attempt local reflow within the containing paragraph or region.</li>
+  <li>Move following flow content when its relationship is known.</li>
+  <li>Continue content to another page if the region or page is full.</li>
+  <li>Recalculate subsequent page positions only within the affected flow scope.</li>
+  <li>Validate for clipping, overlap, and unintended gaps.</li>
+</ol>
+
+<h3>12.4 Text shrinkage and deletion</h3>
+<p>When content shrinks or is deleted:</p>
+<ol>
+  <li>Recalculate the affected region.</li>
+  <li>Collapse flow content where the layout policy allows.</li>
+  <li>Preserve protected and fixed elements.</li>
+  <li>Check whether following content can move upward safely.</li>
+  <li>Recalculate page flow.</li>
+  <li>Remove a page only if it contains no required content and is not intentionally blank or structurally significant.</li>
+</ol>
+
+<h3>12.5 Page generation</h3>
+<p>When content exceeds the available space, generate additional pages according to the document's detected or configured page template.</p>
+<p>Example requirement: a 10-page document becomes 12 pages after content is added. The system should create pages 11 and 12 when required and should carry forward appropriate page size, orientation, margins, headers, footers, section styles, and page numbering.</p>
+
+<h3>12.6 Page template detection</h3>
+<p>For new pages, infer a template from nearby pages in the same section. Consider:</p>
+<ul>
+  <li>Page size and orientation.</li>
+  <li>Margins and content area.</li>
+  <li>Header and footer placement.</li>
+  <li>Column count and column widths.</li>
+  <li>Recurring typography.</li>
+  <li>Background elements.</li>
+  <li>Section-specific design.</li>
+  <li>Table continuation rules.</li>
+</ul>
+
+<p>Do not blindly copy the previous page's full content. Separate recurring template elements from page-specific content.</p>
+
+<h3>12.7 Pagination scope</h3>
+<p>Pagination must operate on a defined flow scope, such as a paragraph sequence, table, section, or document body. A local edit should not cause unrelated fixed-position pages to be rebuilt unnecessarily.</p>
+
+<h3>12.8 Page deletion safeguards</h3>
+<p>Do not remove pages solely because they contain little text. A page may be intentionally blank, contain a background, contain only an image, be a separator, or carry a required section break. Use explicit user confirmation where the engine cannot confidently determine whether a page is unnecessary.</p>
+
+<hr>
+
+<h2>13. Headers, footers, and page numbering</h2>
+
+<h3>13.1 Detection</h3>
+<ul>
+  <li>Identify repeated content near the top and bottom of pages.</li>
+  <li>Compare text, position, typography, and recurrence across pages.</li>
+  <li>Detect section-specific patterns.</li>
+  <li>Detect first-page and last-page exceptions.</li>
+  <li>Detect page-number candidates and numbering formats.</li>
+  <li>Allow users to confirm or correct classifications.</li>
+</ul>
+
+<h3>13.2 Supported numbering patterns</h3>
+<ul>
+  <li>1, 2, 3</li>
+  <li>01, 02, 03</li>
+  <li>Page 1 of 10</li>
+  <li>Page 1</li>
+  <li>Roman numerals</li>
+  <li>Section-specific numbering</li>
+</ul>
+
+<h3>13.3 Generated-page behaviour</h3>
+<ul>
+  <li>Apply the correct section header and footer.</li>
+  <li>Continue page numbering according to the detected or configured pattern.</li>
+  <li>Update total-page counts when present.</li>
+  <li>Preserve first-page exceptions.</li>
+  <li>Preserve section breaks and numbering restarts.</li>
+  <li>Do not mistake body content near the page edge for a repeated header or footer without sufficient evidence.</li>
+</ul>
+
+<hr>
+
+<h2>14. Browser editor requirements</h2>
+
+<h3>14.1 Main screens</h3>
+<ol>
+  <li>Dashboard and document list.</li>
+  <li>Upload screen.</li>
+  <li>Processing and analysis status screen.</li>
+  <li>Document editor.</li>
+  <li>Preview and comparison screen.</li>
+  <li>Export/download screen.</li>
+  <li>Document history/version screen.</li>
+</ol>
+
+<h3>14.2 Editor layout</h3>
+<p>The editor should contain:</p>
+<ul>
+  <li>Document page canvas/viewer.</li>
+  <li>Page thumbnails or page navigation.</li>
+  <li>Selection and editing tools.</li>
+  <li>Text formatting toolbar.</li>
+  <li>Properties panel for selected elements.</li>
+  <li>Table controls.</li>
+  <li>Image controls.</li>
+  <li>Undo and redo.</li>
+  <li>Zoom and fit-to-page controls.</li>
+  <li>Preview and export controls.</li>
+  <li>Warnings and analysis status.</li>
+</ul>
+
+<h3>14.3 Rendering and interaction</h3>
+<ul>
+  <li>Use PDF.js or another evaluated renderer for browser display.</li>
+  <li>Render pages progressively where practical.</li>
+  <li>Keep the page canvas and selection overlay aligned.</li>
+  <li>Use the shared geometry module for all selection and editing coordinates.</li>
+  <li>Do not use CSS-only assumptions for PDF geometry.</li>
+  <li>Handle zoom changes without losing the selected element's document coordinates.</li>
+  <li>Support keyboard shortcuts for common operations where defined.</li>
+  <li>Provide visible focus and keyboard-accessible controls.</li>
+  <li>Do not block the entire UI during long-running backend jobs.</li>
+</ul>
+
+<h3>14.4 Editing interaction states</h3>
+<ul>
+  <li>Idle/viewing.</li>
+  <li>Element selected.</li>
+  <li>Text editing.</li>
+  <li>Moving element.</li>
+  <li>Resizing element.</li>
+  <li>Applying formatting.</li>
+  <li>Previewing an uncommitted edit.</li>
+  <li>Saving/processing.</li>
+  <li>Validation warning.</li>
+  <li>Operation failed.</li>
+</ul>
+
+<h3>14.5 User feedback</h3>
+<p>Show clear feedback when an element is native editable, OCR-derived, reconstructed, limited, or unsupported. Explain why an operation cannot be performed rather than silently ignoring the request.</p>
+
+<h3>14.6 Accessibility</h3>
+<ul>
+  <li>Keyboard-accessible menus and controls.</li>
+  <li>Accessible names for buttons and inputs.</li>
+  <li>Visible keyboard focus.</li>
+  <li>Reasonable contrast in the final UI design.</li>
+  <li>Screen-reader labels for page navigation and properties.</li>
+  <li>Do not rely on colour alone to communicate status.</li>
+</ul>
+
+<hr>
+
+<h2>15. Backend architecture and services</h2>
+
+<h3>15.1 Recommended initial stack</h3>
+<ul>
+  <li><strong>Frontend:</strong> React and TypeScript.</li>
+  <li><strong>PDF viewer:</strong> PDF.js, subject to compatibility and licensing review.</li>
+  <li><strong>Backend:</strong> Python and FastAPI.</li>
+  <li><strong>Data validation:</strong> Pydantic or an equivalent typed schema system.</li>
+  <li><strong>Database:</strong> PostgreSQL for production metadata and operation records.</li>
+  <li><strong>Object storage:</strong> S3-compatible object storage or an equivalent managed storage service.</li>
+  <li><strong>Background jobs:</strong> A queue/worker architecture selected for the deployment environment.</li>
+  <li><strong>OCR:</strong> Tesseract or another evaluated OCR engine.</li>
+  <li><strong>PDF processing:</strong> Select after a technical spike; candidates include PyMuPDF/MuPDF, PDFium, pikepdf/qpdf, PDFBox, and commercial SDKs.</li>
+</ul>
+
+<p>This is a recommended candidate stack, not an instruction to install every library. The coding agent must verify current package versions, supported operations, deployment constraints, and licences before finalising the stack.</p>
+
+<h3>15.2 Logical services</h3>
+<ul>
+  <li><strong>API service:</strong> Authentication, document endpoints, edit requests, and job status.</li>
+  <li><strong>Upload service:</strong> File validation, storage, checksums, and metadata.</li>
+  <li><strong>Analysis service:</strong> PDF parsing, text extraction, object inventory, and IR creation.</li>
+  <li><strong>OCR service:</strong> Page rendering, OCR, confidence, and OCR review data.</li>
+  <li><strong>Layout service:</strong> Geometry, text measurement, reflow, region constraints, and pagination.</li>
+  <li><strong>Editing orchestrator:</strong> Chooses native edit, local reconstruction, or page reconstruction.</li>
+  <li><strong>PDF writer service:</strong> Applies modifications and generates output.</li>
+  <li><strong>Validation service:</strong> Reopens, renders, extracts, and checks exported PDFs.</li>
+  <li><strong>Worker service:</strong> Runs long operations asynchronously.</li>
+</ul>
+
+<h3>15.3 Adapter boundaries</h3>
+<p>Define interfaces for:</p>
+<ul>
+  <li>PDF parser.</li>
+  <li>PDF renderer.</li>
+  <li>PDF writer/modifier.</li>
+  <li>Font inspector and text measurer.</li>
+  <li>OCR engine.</li>
+  <li>Image processor.</li>
+  <li>Document storage.</li>
+  <li>Job queue.</li>
+</ul>
+
+<p>Application logic must depend on these interfaces rather than directly importing library-specific objects throughout the codebase.</p>
+
+<h3>15.4 Background processing</h3>
+<p>Analysis, OCR, reconstruction, rendering, and export can be expensive. Run them as background jobs with status and progress records.</p>
+<p>Suggested job states:</p>
+<ul>
+  <li>queued</li>
+  <li>validating</li>
+  <li>processing</li>
+  <li>waiting_for_review</li>
+  <li>completed</li>
+  <li>failed</li>
+  <li>cancelled</li>
+</ul>
+
+<p>Jobs must be idempotent where possible. Retrying a job must not create duplicate documents, duplicate page insertions, or duplicate edit operations.</p>
+
+<hr>
+
+<h2>16. PDF generation and export</h2>
+
+<h3>16.1 Export principles</h3>
+<ul>
+  <li>Keep the original file unchanged.</li>
+  <li>Generate a separate output asset.</li>
+  <li>Preserve unaffected objects wherever practical.</li>
+  <li>Keep edited text searchable where possible.</li>
+  <li>Retain image quality within reasonable file-size limits.</li>
+  <li>Preserve page geometry unless changed intentionally.</li>
+  <li>Preserve metadata and navigation features where possible.</li>
+  <li>Do not claim that signatures remain valid after modifying signed content.</li>
+</ul>
+
+<h3>16.2 Export pipeline</h3>
+<ol>
+  <li>Load the committed working IR and original PDF.</li>
+  <li>Validate operation history and target references.</li>
+  <li>Determine which pages and regions require changes.</li>
+  <li>Apply native object modifications where supported.</li>
+  <li>Apply reconstructed regions/pages where required.</li>
+  <li>Update page tree and page count.</li>
+  <li>Update headers, footers, and numbering where configured.</li>
+  <li>Preserve unaffected resources and document structures where possible.</li>
+  <li>Write to a temporary output file.</li>
+  <li>Reopen the generated PDF using an independent parser or validation path.</li>
+  <li>Render all affected pages.</li>
+  <li>Run structural and content checks.</li>
+  <li>Publish the output only after required checks pass.</li>
+</ol>
+
+<h3>16.3 Export validation</h3>
+<ul>
+  <li>PDF parses successfully.</li>
+  <li>Expected page count is correct.</li>
+  <li>Page boxes and rotation are correct.</li>
+  <li>Expected text can be extracted.</li>
+  <li>Edited text appears in the exported document.</li>
+  <li>Removed/replaced text is not unintentionally duplicated.</li>
+  <li>No unintended blank pages are introduced.</li>
+  <li>No obvious clipping or overlapping is detected.</li>
+  <li>Images and resources are present.</li>
+  <li>Fonts are embedded or substituted according to policy.</li>
+  <li>Links, annotations, forms, and bookmarks are preserved where in scope.</li>
+  <li>Output opens in the supported viewer test matrix.</li>
+</ul>
+
+<h3>16.4 Visual comparison</h3>
+<p>Render original and modified pages at consistent dimensions and compare them. Visual-difference analysis should help identify unintended changes, but it must not reject all expected changes or rely only on pixel-level similarity. Compare changed and unchanged regions separately where possible.</p>
+
+<h3>16.5 PDF compatibility</h3>
+<p>Test exported files with more than one independent PDF viewer or parser. A PDF that opens in the same library that generated it is not sufficient evidence of compatibility.</p>
+
+<hr>
+
+<h2>17. API specification</h2>
+
+<p>The following API is a proposed baseline. The coding agent must turn it into typed request and response schemas, document it with OpenAPI, and add contract tests. Exact route names may be adjusted if the architecture requires it, but equivalent capabilities must remain.</p>
+
+<h3>17.1 General API conventions</h3>
+<ul>
+  <li>Use a versioned prefix such as <code>/api/v1</code>.</li>
+  <li>Use JSON for metadata and edit operations.</li>
+  <li>Use multipart upload or a controlled direct-to-object-storage upload flow.</li>
+  <li>Use stable machine-readable error codes.</li>
+  <li>Include request IDs for support and diagnostics.</li>
+  <li>Use pagination for document lists and operation history.</li>
+  <li>Use optimistic concurrency or document version IDs for edits.</li>
+  <li>Never expose internal filesystem paths or storage credentials.</li>
+</ul>
+
+<h3>17.2 Proposed endpoints</h3>
+<table border="1" cellpadding="5" cellspacing="0">
+  <thead><tr><th>Method</th><th>Endpoint</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td>POST</td><td>/api/v1/documents</td><td>Upload a PDF and create a document</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents</td><td>List the current user's documents</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents/{document_id}</td><td>Get document metadata and status</td></tr>
+    <tr><td>DELETE</td><td>/api/v1/documents/{document_id}</td><td>Delete document according to retention policy</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/analysis</td><td>Start or restart analysis</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents/{document_id}/analysis</td><td>Get analysis summary and IR version</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents/{document_id}/pages/{page_id}</td><td>Get page and element data</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents/{document_id}/thumbnail</td><td>Get page thumbnails or thumbnail manifest</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/edits</td><td>Apply an edit operation</td></tr>
+    <tr><td>GET</td><td>/api/v1/documents/{document_id}/edits</td><td>Get edit history</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/undo</td><td>Undo latest committed operation</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/redo</td><td>Redo latest undone operation</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/preview</td><td>Generate a preview</td></tr>
+    <tr><td>POST</td><td>/api/v1/documents/{document_id}/exports</td><td>Start PDF export</td></tr>
+    <tr><td>GET</td><td>/api/v1/exports/{export_id}</td><td>Get export status and download metadata</td></tr>
+    <tr><td>GET</td><td>/api/v1/jobs/{job_id}</td><td>Get asynchronous job status</td></tr>
+  </tbody>
+</table>
+
+<h3>17.3 Upload request</h3>
+<p>Multipart upload should include the PDF file and optional metadata such as the original filename and requested OCR languages. The server must independently validate the file.</p>
+
+<h3>17.4 Edit operation envelope</h3>
+<pre>
+{
+  "operation_id": "client-generated-unique-id",
+  "base_document_version": 12,
+  "target_element_id": "element-id",
+  "operation_type": "replace_text",
+  "payload": {
+    "text": "Replacement content"
+  },
+  "options": {
+    "preserve_style": true,
+    "allow_local_reflow": true,
+    "allow_page_reconstruction": true,
+    "require_confirmation_for_font_substitution": true
+  }
+}
+</pre>
+
+<h3>17.5 Edit operation types</h3>
+<ul>
+  <li>replace_text</li>
+  <li>insert_text</li>
+  <li>delete_element</li>
+  <li>update_text_style</li>
+  <li>move_element</li>
+  <li>resize_element</li>
+  <li>insert_image</li>
+  <li>replace_image</li>
+  <li>delete_image</li>
+  <li>edit_table_cell</li>
+  <li>insert_table_row</li>
+  <li>delete_table_row</li>
+  <li>insert_table_column</li>
+  <li>delete_table_column</li>
+  <li>insert_page</li>
+  <li>delete_page</li>
+</ul>
+
+<h3>17.6 Example successful edit response</h3>
+<pre>
+{
+  "operation_id": "operation-id",
+  "status": "preview_ready",
+  "document_version": 13,
+  "affected_pages": [2, 3],
+  "layout_strategy": "local_reflow",
+  "warnings": [],
+  "preview_id": "preview-id"
+}
+</pre>
+
+<h3>17.7 Error response format</h3>
+<pre>
+{
+  "error": {
+    "code": "FONT_NOT_AVAILABLE",
+    "message": "The original font could not be used for this edit.",
+    "request_id": "request-id",
+    "details": {
+      "element_id": "element-id",
+      "requires_user_decision": true
+    }
+  }
+}
+</pre>
+
+<h3>17.8 Proposed error codes</h3>
+<ul>
+  <li>INVALID_FILE</li>
+  <li>UNSUPPORTED_PDF_FEATURE</li>
+  <li>PDF_PARSE_FAILED</li>
+  <li>PDF_PASSWORD_REQUIRED</li>
+  <li>PDF_PERMISSION_DENIED</li>
+  <li>DOCUMENT_NOT_ANALYSED</li>
+  <li>ELEMENT_NOT_FOUND</li>
+  <li>DOCUMENT_VERSION_CONFLICT</li>
+  <li>ELEMENT_NOT_EDITABLE</li>
+  <li>FONT_NOT_AVAILABLE</li>
+  <li>OCR_LOW_CONFIDENCE</li>
+  <li>LAYOUT_OVERFLOW</li>
+  <li>RECONSTRUCTION_FAILED</li>
+  <li>EXPORT_VALIDATION_FAILED</li>
+  <li>PROCESSING_LIMIT_EXCEEDED</li>
+  <li>JOB_CANCELLED</li>
+  <li>INTERNAL_ERROR</li>
+</ul>
+
+<hr>
+
+<h2>18. Data storage and database model</h2>
+
+<h3>18.1 Storage principles</h3>
+<ul>
+  <li>Store original PDF assets separately from generated assets.</li>
+  <li>Use immutable object keys or versioned object storage for originals.</li>
+  <li>Store IR versions and edit-operation history.</li>
+  <li>Store temporary render artifacts with a cleanup policy.</li>
+  <li>Store checksums for original and exported assets.</li>
+  <li>Apply per-user or per-tenant access controls.</li>
+  <li>Encrypt stored documents and network traffic using deployment-appropriate controls.</li>
+</ul>
+
+<h3>18.2 Suggested relational entities</h3>
+<ul>
+  <li><strong>users:</strong> Account identity and authentication references.</li>
+  <li><strong>documents:</strong> Owner, name, status, page count, current version, and timestamps.</li>
+  <li><strong>assets:</strong> Original PDF, working PDF, preview, export, thumbnail, and OCR image references.</li>
+  <li><strong>document_versions:</strong> Version number, IR reference, asset reference, parent version, and creation time.</li>
+  <li><strong>pages:</strong> Page metadata, geometry, rotation, and order.</li>
+  <li><strong>elements:</strong> Element IDs, types, geometry, source mapping, and properties.</li>
+  <li><strong>edit_operations:</strong> Operation type, payload, before/after state, author, and status.</li>
+  <li><strong>jobs:</strong> Job type, status, progress, error code, and timestamps.</li>
+  <li><strong>exports:</strong> Export asset, validation status, warnings, and checksum.</li>
+  <li><strong>audit_events:</strong> Security-relevant and document lifecycle events.</li>
+</ul>
+
+<h3>18.3 Retention and deletion</h3>
+<p>Define a retention policy for originals, working copies, exports, previews, OCR intermediates, and logs. Deleting a document must follow the policy and must not leave accessible temporary assets behind. Legal holds and backup retention must be handled according to the deployment's requirements.</p>
+
+<hr>
+
+<h2>19. Security, privacy, and document integrity</h2>
+
+<h3>19.1 File security</h3>
+<ul>
+  <li>Validate file signatures and parse structure.</li>
+  <li>Limit file size, page count, decompressed stream size, processing time, and memory use.</li>
+  <li>Use patched and maintained parsing libraries.</li>
+  <li>Run document processing in isolated workers or containers with restricted privileges.</li>
+  <li>Do not execute embedded scripts or launch external content.</li>
+  <li>Handle embedded files and rich media as untrusted content.</li>
+  <li>Protect against decompression bombs and pathological PDFs.</li>
+  <li>Keep secrets and storage credentials out of client code and logs.</li>
+</ul>
+
+<h3>19.2 Access control</h3>
+<ul>
+  <li>Enforce document ownership or tenant permissions on every endpoint.</li>
+  <li>Use expiring download URLs or authenticated download endpoints.</li>
+  <li>Prevent predictable public asset URLs.</li>
+  <li>Protect against insecure direct object references.</li>
+  <li>Rate-limit upload and expensive processing operations.</li>
+</ul>
+
+<h3>19.3 Privacy</h3>
+<ul>
+  <li>Do not log full document text unless explicitly required for a controlled diagnostic process.</li>
+  <li>Do not use uploaded documents for model training without an explicit and valid consent framework.</li>
+  <li>Document storage region, retention, deletion, backup, and access policies.</li>
+  <li>Use minimum necessary access for support and debugging.</li>
+  <li>Provide a way to delete documents and associated working assets according to policy.</li>
+</ul>
+
+<h3>19.4 Formal and medical documents</h3>
+<p>PDFX Core may be used to correct or format formal documents, including medical certificates, where the user is authorised to do so. The application must not be designed to fabricate or misrepresent official records.</p>
+<ul>
+  <li>Preserve the original upload.</li>
+  <li>Maintain an audit trail of modifications.</li>
+  <li>Clearly distinguish a modified document from an original or verified document.</li>
+  <li>Do not fabricate medical findings, diagnoses, dates, certificate numbers, signatures, seals, or verification marks.</li>
+  <li>Do not imitate or transplant a clinician's signature or official stamp.</li>
+  <li>Do not claim that a modified document is institutionally verified.</li>
+  <li>Provide warnings when editing content that appears to be an attestation or official verification field.</li>
+  <li>Require appropriate authorisation and traceability for corrections to formal records.</li>
+</ul>
+
+<h3>19.5 Digital signatures</h3>
+<p>Modifying a signed PDF may invalidate its digital signature. Detect signatures where possible, explain the consequence before editing, and preserve the original signed file. Do not claim that a signature remains valid after content modification. A future signing workflow must be designed and reviewed separately.</p>
+
+<h3>19.6 Redaction</h3>
+<p>Redaction is not the same as hiding text visually. A secure redaction feature must remove underlying text, images, metadata, and other recoverable representations as appropriate, then verify that removed content cannot be extracted from the output. Do not advertise secure redaction until this pipeline has been independently tested.</p>
+
+<hr>
+
+<h2>20. Performance, reliability, and observability</h2>
+
+<h3>20.1 Performance requirements</h3>
+<ul>
+  <li>Render pages progressively.</li>
+  <li>Use thumbnails for page navigation.</li>
+  <li>Load detailed page analysis when needed.</li>
+  <li>Keep expensive processing off synchronous API request paths.</li>
+  <li>Use caching for deterministic render and analysis outputs where safe.</li>
+  <li>Set configurable concurrency and resource limits.</li>
+  <li>Measure processing by page count, file size, image complexity, and OCR workload.</li>
+</ul>
+
+<p>Do not invent performance targets before benchmarking. Establish target service levels after testing representative small, medium, and large PDFs on the intended deployment hardware.</p>
+
+<h3>20.2 Reliability</h3>
+<ul>
+  <li>Use atomic publication of generated exports.</li>
+  <li>Keep the last valid document version available.</li>
+  <li>Make retries safe and idempotent.</li>
+  <li>Handle worker crashes and timeouts.</li>
+  <li>Support cancellation where safe.</li>
+  <li>Detect incomplete temporary artifacts.</li>
+  <li>Ensure a failed export does not replace a previous successful export.</li>
+</ul>
+
+<h3>20.3 Observability</h3>
+<p>Record operational metadata such as:</p>
+<ul>
+  <li>Request and job IDs.</li>
+  <li>Processing stage and duration.</li>
+  <li>Page count and file size bands.</li>
+  <li>Library/engine version.</li>
+  <li>Failure category and safe diagnostic information.</li>
+  <li>Validation results.</li>
+  <li>Resource usage where available.</li>
+</ul>
+<p>Avoid logging document contents, OCR text, personal information, or sensitive metadata by default.</p>
+
+<hr>
+
+<h2>21. Testing and quality strategy</h2>
+
+<h3>21.1 Test corpus</h3>
+<p>Create a version-controlled or securely managed corpus of representative PDFs. The corpus must include legally usable test documents and synthetic documents where appropriate.</p>
+<ul>
+  <li>Simple digitally generated PDFs.</li>
+  <li>Microsoft Word exports.</li>
+  <li>Microsoft Excel exports.</li>
+  <li>Google Docs exports.</li>
+  <li>PDFs with multiple font families and sizes.</li>
+  <li>PDFs with embedded and subset fonts.</li>
+  <li>PDFs with unusual encodings.</li>
+  <li>Scanned PDFs at different resolutions.</li>
+  <li>Rotated scans.</li>
+  <li>Skewed and noisy scans.</li>
+  <li>Mixed native-text and scanned-image pages.</li>
+  <li>Multi-column reports.</li>
+  <li>Nested tables.</li>
+  <li>Tables spanning pages.</li>
+  <li>Documents with logos and images.</li>
+  <li>Documents with headers and footers.</li>
+  <li>Documents with page numbering and section restarts.</li>
+  <li>Documents with intentional blank pages.</li>
+  <li>Encrypted PDFs.</li>
+  <li>Digitally signed PDFs.</li>
+  <li>Malformed and adversarial PDFs for security testing.</li>
+</ul>
+
+<h3>21.2 Unit tests</h3>
+<ul>
+  <li>Coordinate conversions for all supported rotations.</li>
+  <li>Bounding-box transformations.</li>
+  <li>Font metric calculations.</li>
+  <li>Text width and line-height measurement.</li>
+  <li>Text wrapping and line breaking.</li>
+  <li>Page-box interpretation.</li>
+  <li>IR schema validation.</li>
+  <li>Edit operation validation.</li>
+  <li>Pagination constraints.</li>
+  <li>Header/footer classification helpers.</li>
+  <li>Page-number pattern recognition.</li>
+</ul>
+
+<h3>21.3 Integration tests</h3>
+<ul>
+  <li>Upload, parse, analyse, and retrieve a document.</li>
+  <li>Apply a text edit and export.</li>
+  <li>Apply an edit that requires local reflow.</li>
+  <li>Apply an edit that requires page reconstruction.</li>
+  <li>Run OCR and correct an OCR result.</li>
+  <li>Add a table row and export.</li>
+  <li>Replace an image and export.</li>
+  <li>Undo and redo edits.</li>
+  <li>Fail an export and confirm the prior version remains available.</li>
+</ul>
+
+<h3>21.4 Visual regression tests</h3>
+<ul>
+  <li>Render source and output pages at the same resolution.</li>
+  <li>Compare unchanged regions for unintended differences.</li>
+  <li>Compare expected changed regions against reference images.</li>
+  <li>Measure element displacement.</li>
+  <li>Detect clipping and overlap.</li>
+  <li>Review false positives caused by antialiasing or renderer differences.</li>
+</ul>
+
+<h3>21.5 Cross-viewer tests</h3>
+<p>Open representative exported PDFs in at least two independent PDF viewers or rendering engines. Confirm that text, images, page order, page boxes, and fonts behave consistently.</p>
+
+<h3>21.6 Security tests</h3>
+<ul>
+  <li>Malformed PDF parsing.</li>
+  <li>Oversized and high-complexity files.</li>
+  <li>Decompression/resource exhaustion.</li>
+  <li>Unauthorised document access.</li>
+  <li>Expired download links.</li>
+  <li>Worker isolation.</li>
+  <li>Temporary file cleanup.</li>
+  <li>Redaction verification if redaction is ever implemented.</li>
+</ul>
+
+<hr>
+
+<h2>22. Acceptance criteria</h2>
+
+<h3>22.1 MVP acceptance criteria</h3>
+<ul>
+  <li>A user can upload a valid digitally generated PDF.</li>
+  <li>The application displays all pages in correct order and orientation.</li>
+  <li>The system extracts text and approximate geometry from supported PDFs.</li>
+  <li>The user can select an identified text region.</li>
+  <li>The user can replace text.</li>
+  <li>The system preserves original formatting when technically supported and the replacement fits.</li>
+  <li>The system detects overflow and does not silently clip content.</li>
+  <li>The user can preview the modified page.</li>
+  <li>The system exports a valid PDF.</li>
+  <li>The original PDF remains unchanged.</li>
+  <li>The output is reopened and validated before download.</li>
+  <li>Unsupported cases show an explicit limitation or error.</li>
+</ul>
+
+<h3>22.2 OCR acceptance criteria</h3>
+<ul>
+  <li>The system detects image-only pages.</li>
+  <li>OCR returns text with geometry and confidence.</li>
+  <li>The user can correct OCR text.</li>
+  <li>The system distinguishes OCR text from original PDF text.</li>
+  <li>The exported result preserves the original scan outside the edited region where possible.</li>
+</ul>
+
+<h3>22.3 Pagination acceptance criteria</h3>
+<ul>
+  <li>Content overflow is detected.</li>
+  <li>The layout engine can generate an additional page for supported flow content.</li>
+  <li>Generated pages use the correct page size and orientation.</li>
+  <li>Appropriate headers, footers, and numbering are carried forward when reliably detected or configured.</li>
+  <li>Tables can continue to another page within supported table layouts.</li>
+  <li>Intentional blank pages are not removed automatically.</li>
+  <li>All affected pages are validated after pagination.</li>
+</ul>
+
+<h3>22.4 General release acceptance</h3>
+<ul>
+  <li>Automated unit and integration tests pass.</li>
+  <li>Known limitations are documented.</li>
+  <li>Dependency licences have been reviewed.</li>
+  <li>Security review has been completed for the deployed processing path.</li>
+  <li>Monitoring and error reporting are enabled.</li>
+  <li>Backup, retention, and deletion policies are documented.</li>
+  <li>Export compatibility has been tested across the supported viewer matrix.</li>
+</ul>
+
+<hr>
+
+<h2>23. Milestones and delivery plan</h2>
+
+<h3>Milestone 0 — Repository and technical discovery</h3>
+<p>Deliverables:</p>
+<ul>
+  <li>Inspect the existing repository and identify current stack and constraints.</li>
+  <li>Propose frontend/backend architecture.</li>
+  <li>Propose repository structure.</li>
+  <li>Evaluate PDF libraries on a representative corpus.</li>
+  <li>Document licensing and deployment implications.</li>
+  <li>Define the first IR schema draft.</li>
+  <li>List known technical risks.</li>
+</ul>
+<p>Exit criteria: Architecture decision record and proof-of-concept plan reviewed before broad implementation.</p>
+
+<h3>Milestone 1 — Upload and viewer</h3>
+<ul>
+  <li>Set up the React/TypeScript application.</li>
+  <li>Set up the backend API.</li>
+  <li>Implement upload validation and original-file storage.</li>
+  <li>Render PDF pages in the browser.</li>
+  <li>Implement page navigation, zoom, and thumbnails.</li>
+  <li>Show processing and error states.</li>
+</ul>
+<p>Exit criteria: A user can upload and view a multi-page PDF reliably.</p>
+
+<h3>Milestone 2 — Parsing and document IR</h3>
+<ul>
+  <li>Implement parser adapter.</li>
+  <li>Extract page geometry and text spans.</li>
+  <li>Extract font and style metadata where available.</li>
+  <li>Extract bounding boxes and source references where available.</li>
+  <li>Create typed IR models.</li>
+  <li>Build analysis result endpoints.</li>
+  <li>Validate coordinate mapping against rendered pages.</li>
+</ul>
+<p>Exit criteria: Supported digitally generated PDFs have a usable structured analysis representation.</p>
+
+<h3>Milestone 3 — Text editing vertical slice</h3>
+<ul>
+  <li>Implement element selection.</li>
+  <li>Implement text replacement.</li>
+  <li>Implement style preservation where supported.</li>
+  <li>Implement overflow measurement.</li>
+  <li>Implement a safe native-edit or reconstruction fallback.</li>
+  <li>Implement preview generation.</li>
+  <li>Implement export and validation.</li>
+</ul>
+<p>Exit criteria: A user can edit a text region in a supported PDF and download a validated result.</p>
+
+<h3>Milestone 4 — Edit history and reliability</h3>
+<ul>
+  <li>Implement operation records.</li>
+  <li>Implement undo and redo.</li>
+  <li>Implement version checks.</li>
+  <li>Implement rollback after failure.</li>
+  <li>Implement asynchronous processing jobs.</li>
+</ul>
+<p>Exit criteria: Failed or reversed edits do not corrupt the current valid document.</p>
+
+<h3>Milestone 5 — OCR</h3>
+<ul>
+  <li>Implement page classification.</li>
+  <li>Implement page rendering for OCR.</li>
+  <li>Integrate OCR adapter.</li>
+  <li>Store OCR geometry and confidence.</li>
+  <li>Implement OCR review and correction.</li>
+  <li>Export corrected scanned pages.</li>
+</ul>
+<p>Exit criteria: A supported scanned PDF can be recognised, corrected, previewed, and exported with clear confidence warnings.</p>
+
+<h3>Milestone 6 — Layout and pagination</h3>
+<ul>
+  <li>Implement layout regions and flow policies.</li>
+  <li>Implement local reflow.</li>
+  <li>Implement page reconstruction.</li>
+  <li>Implement page-template detection.</li>
+  <li>Implement page generation.</li>
+  <li>Implement header/footer and numbering rules.</li>
+  <li>Implement safe blank-page classification.</li>
+</ul>
+<p>Exit criteria: Supported flowing content can expand to additional pages without clipping and with validated page formatting.</p>
+
+<h3>Milestone 7 — Tables</h3>
+<ul>
+  <li>Implement table detection and confidence.</li>
+  <li>Implement table confirmation/correction UI.</li>
+  <li>Implement cell editing.</li>
+  <li>Implement row and column insertion/deletion.</li>
+  <li>Implement table reflow and continuation pages.</li>
+</ul>
+<p>Exit criteria: Supported table layouts can be edited and exported without unintended overlap.</p>
+
+<h3>Milestone 8 — Images and advanced content</h3>
+<ul>
+  <li>Implement image selection and replacement.</li>
+  <li>Implement image insertion, movement, and resizing.</li>
+  <li>Preserve aspect ratio and transparency where supported.</li>
+  <li>Improve handling of annotations, links, and forms according to approved scope.</li>
+</ul>
+<p>Exit criteria: Supported image operations export correctly and preserve unrelated page content.</p>
+
+<h3>Milestone 9 — Production hardening</h3>
+<ul>
+  <li>Complete security testing.</li>
+  <li>Complete performance benchmarking.</li>
+  <li>Complete cross-viewer compatibility testing.</li>
+  <li>Complete dependency and licence review.</li>
+  <li>Complete retention and deletion implementation.</li>
+  <li>Complete operational monitoring and backup procedures.</li>
+  <li>Document known limitations and support procedures.</li>
+</ul>
+
+<hr>
+
+<h2>24. Repository and coding standards</h2>
+
+<h3>24.1 Proposed monorepo structure</h3>
+<pre>
+pdfx-core/
+  README.md
+  LICENSE
+  .gitignore
+  docs/
+    PRD.html
+    architecture.md
+    architecture-decisions/
+    api/
+    data-model/
+    testing/
+    security/
+    library-evaluation/
+  apps/
+    web/
+      package.json
+      src/
+        app/
+        components/
+        features/
+          dashboard/
+          upload/
+          viewer/
+          editor/
+          text-editing/
+          tables/
+          images/
+          preview/
+          export/
+          history/
+        hooks/
+        services/
+        state/
+        types/
+        utils/
+        styles/
+        tests/
+  services/
+    api/
+      pyproject.toml
+      app/
+        main.py
+        api/
+        core/
+        config/
+        schemas/
+        models/
+        repositories/
+        services/
+        workers/
+        security/
+        tests/
+    pdf_engine/
+      pyproject.toml
+      pdfx/
+        adapters/
+          parser/
+          renderer/
+          writer/
+          fonts/
+          ocr/
+          storage/
+        analysis/
+        ir/
+        geometry/
+        text/
+        tables/
+        images/
+        layout/
+        pagination/
+        editing/
+        validation/
+        export/
+        tests/
+  infrastructure/
+    docker/
+    deployment/
+    monitoring/
+  scripts/
+  sample_documents/
+    README.md
+</pre>
+
+<p>This is a starting proposal. Adjust it after inspecting the existing repository. Do not create empty packages for every future feature if they add no value to the first milestone.</p>
+
+<h3>24.2 Frontend standards</h3>
+<ul>
+  <li>Use TypeScript with strict mode enabled.</li>
+  <li>Use typed API clients and runtime validation for important server responses.</li>
+  <li>Keep PDF geometry calculations in a dedicated module.</li>
+  <li>Keep editor state separate from transient UI state where appropriate.</li>
+  <li>Use reusable components for page navigation, selection, properties, and toolbars.</li>
+  <li>Do not place PDF writing logic in the browser UI.</li>
+  <li>Handle loading, empty, error, warning, and success states.</li>
+  <li>Write component and interaction tests.</li>
+</ul>
+
+<h3>24.3 Backend standards</h3>
+<ul>
+  <li>Use typed request and response schemas.</li>
+  <li>Separate API handlers from business logic.</li>
+  <li>Separate library adapters from document domain models.</li>
+  <li>Use structured logging with request and job IDs.</li>
+  <li>Use explicit exception types and stable error codes.</li>
+  <li>Use database transactions for version and operation commits.</li>
+  <li>Keep worker tasks idempotent where possible.</li>
+  <li>Write unit, integration, and adapter contract tests.</li>
+</ul>
+
+<h3>24.4 Code quality</h3>
+<ul>
+  <li>Use formatting and linting tools appropriate to each language.</li>
+  <li>Use static type checking.</li>
+  <li>Do not suppress errors without documenting why.</li>
+  <li>Avoid giant modules and circular dependencies.</li>
+  <li>Keep functions focused and testable.</li>
+  <li>Document non-obvious PDF coordinate and font logic.</li>
+  <li>Pin and review dependency versions.</li>
+  <li>Do not commit user documents, secrets, or private test files.</li>
+</ul>
+
+<h3>24.5 Environment and deployment</h3>
+<p>Provide documented development, test, and production configurations. Use environment variables or a managed secret store for credentials. Do not hard-code secrets. Containerise processing workers if required for isolation and reproducibility. Include health checks and a documented database migration process.</p>
+
+<hr>
+
+<h2>25. Technical risks and unknowns</h2>
+
+<table border="1" cellpadding="5" cellspacing="0">
+  <thead><tr><th>Risk</th><th>Impact</th><th>Mitigation / required investigation</th></tr></thead>
+  <tbody>
+    <tr><td>Text is split into glyph fragments or multiple operators</td><td>High</td><td>Test source mapping and use reconstruction fallback</td></tr>
+    <tr><td>Original font is subsetted or unavailable</td><td>High</td><td>Inspect font resources; define substitution and warning policy</td></tr>
+    <tr><td>Text is converted to vector outlines</td><td>High</td><td>Detect and classify as limited or reconstruction-required</td></tr>
+    <tr><td>Scanned text has poor OCR confidence</td><td>High</td><td>Expose confidence and require review for uncertain fields</td></tr>
+    <tr><td>Complex multi-column reading order</td><td>High</td><td>Build layout corpus and allow user correction</td></tr>
+    <tr><td>Table structure is ambiguous</td><td>High</td><td>Use confidence and table confirmation UI</td></tr>
+    <tr><td>Page reconstruction changes unrelated content</td><td>High</td><td>Limit reconstruction scope and compare unchanged regions</td></tr>
+    <tr><td>Page boxes and rotations produce coordinate errors</td><td>High</td><td>Central geometry module and exhaustive tests</td></tr>
+    <tr><td>PDF library licensing is incompatible</td><td>High</td><td>Complete licence review before production selection</td></tr>
+    <tr><td>Large PDFs exhaust worker resources</td><td>High</td><td>Resource limits, isolation, streaming, and benchmarks</td></tr>
+    <tr><td>Signed PDFs lose signature validity</td><td>High</td><td>Detect signatures and warn; preserve original</td></tr>
+    <tr><td>Visual masking is mistaken for secure redaction</td><td>Critical</td><td>Keep redaction separate and do not claim secure redaction without verification</td></tr>
+  </tbody>
+</table>
+
+<h3>25.1 Questions that must be resolved during technical discovery</h3>
+<ul>
+  <li>What is the maximum expected upload size and page count?</li>
+  <li>Will the first deployment be single-user, multi-user, or multi-tenant?</li>
+  <li>Is authentication required for the first release?</li>
+  <li>Which storage provider and deployment environment will be used?</li>
+  <li>Which languages must OCR support initially?</li>
+  <li>Which browsers and operating systems are in the support matrix?</li>
+  <li>Are there specific sample PDFs that represent the most important use cases?</li>
+  <li>What retention and deletion rules apply to uploaded documents?</li>
+  <li>Should users be able to download the original and all prior versions?</li>
+  <li>Which table and multi-column layouts are mandatory for the first advanced release?</li>
+</ul>
+
+<hr>
+
+<h2>26. Definition of done</h2>
+
+<p>A feature is not complete merely because it works in a local happy-path demo.</p>
+<ul>
+  <li>Requirements and limitations are documented.</li>
+  <li>Typed data contracts are defined.</li>
+  <li>Unit tests are added.</li>
+  <li>Integration tests are added where applicable.</li>
+  <li>Failure and rollback paths are tested.</li>
+  <li>Security implications are reviewed.</li>
+  <li>UI loading, warning, and error states are implemented.</li>
+  <li>Logs and metrics do not expose document contents unnecessarily.</li>
+  <li>Exported PDFs are validated independently.</li>
+  <li>Documentation is updated.</li>
+  <li>Known unsupported cases are listed.</li>
+</ul>
+
+<hr>
+
+<h2>27. Instructions to the coding agent</h2>
+
+<h3>27.1 Before writing implementation code</h3>
+<ol>
+  <li>Inspect the existing repository, tooling, and deployment assumptions.</li>
+  <li>Summarise the existing state and identify what can be reused.</li>
+  <li>Convert this PRD into a requirements checklist and traceability matrix.</li>
+  <li>Identify ambiguous requirements and ask questions where a decision is necessary.</li>
+  <li>Propose a repository structure that fits the actual project.</li>
+  <li>Compare candidate PDF libraries using real sample documents.</li>
+  <li>Document each library's relevant operations, limitations, licence, and deployment requirements.</li>
+  <li>Propose the first version of the IR and API contracts.</li>
+  <li>Produce an architecture decision record for the selected stack.</li>
+  <li>Do not start broad implementation until the technical spike is reviewed.</li>
+</ol>
+
+<h3>27.2 First proof of concept</h3>
+<p>Build one end-to-end vertical slice for a digitally generated PDF:</p>
+<ol>
+  <li>Upload one PDF.</li>
+  <li>Render its pages in the browser.</li>
+  <li>Parse page geometry and text.</li>
+  <li>Extract text positions and available font/style information.</li>
+  <li>Display selectable text regions.</li>
+  <li>Allow the user to replace one text region.</li>
+  <li>Preserve style where supported.</li>
+  <li>Generate a modified PDF.</li>
+  <li>Reopen and validate the generated PDF.</li>
+  <li>Download the output.</li>
+  <li>Compare original and modified renderings.</li>
+  <li>Document every limitation encountered.</li>
+</ol>
+
+<h3>27.3 Implementation rules</h3>
+<ol>
+  <li>Do not attempt every feature in the first sprint.</li>
+  <li>Do not build a PDF parser from scratch unless a proven library demonstrably cannot meet a required capability.</li>
+  <li>Do not bind the IR directly to one vendor's object model.</li>
+  <li>Do not flatten all pages into images as the default approach.</li>
+  <li>Do not fake text editing by placing replacement text over the old text without correctly handling the underlying content.</li>
+  <li>Do not claim a PDF is editable merely because it can be rendered.</li>
+  <li>Do not silently substitute fonts or shrink text.</li>
+  <li>Do not delete pages based only on low visible text content.</li>
+  <li>Do not overwrite the original PDF.</li>
+  <li>Do not publish an export before validation.</li>
+  <li>Do not add unreviewed dependencies or ignore their licences.</li>
+  <li>Do not log sensitive document content.</li>
+  <li>Keep all operations reversible where possible.</li>
+  <li>Report technical limitations honestly.</li>
+</ol>
+
+<h3>27.4 Required outputs from the coding agent</h3>
+<p>Before full implementation:</p>
+<ul>
+  <li>Repository assessment.</li>
+  <li>Architecture proposal.</li>
+  <li>Library evaluation matrix.</li>
+  <li>Licence review.</li>
+  <li>IR schema proposal.</li>
+  <li>API contract draft.</li>
+  <li>Risk register.</li>
+  <li>Proof-of-concept implementation.</li>
+  <li>Proof-of-concept test results.</li>
+  <li>Next-milestone plan.</li>
+</ul>
+
+<p>For every milestone, provide:</p>
+<ul>
+  <li>Implemented features.</li>
+  <li>Files and modules changed.</li>
+  <li>Tests added and results.</li>
+  <li>Known limitations.</li>
+  <li>Security and licensing notes.</li>
+  <li>Demonstration steps.</li>
+  <li>Recommended next milestone.</li>
+</ul>
+
+<h3>27.5 Do not assume unapproved product decisions</h3>
+<p>The coding agent may make reversible engineering choices that are necessary to build a prototype, but it must identify them as assumptions. It must not silently make irreversible product decisions about document retention, user permissions, supported languages, font substitution, page deletion, formal-document handling, or reconstruction behaviour.</p>
+
+<hr>
+
+<h2>28. Glossary</h2>
+<ul>
+  <li><strong>PDF:</strong> Portable Document Format, a document format that describes page content and document structures.</li>
+  <li><strong>Content stream:</strong> A sequence of PDF operators that draw text, images, and graphics.</li>
+  <li><strong>XObject:</strong> A reusable PDF object, commonly used for images and form-like content.</li>
+  <li><strong>Font subset:</strong> A font resource containing only a subset of the original font's glyphs.</li>
+  <li><strong>OCR:</strong> Optical Character Recognition, which converts text visible in an image into machine-readable text.</li>
+  <li><strong>IR:</strong> Intermediate Representation, PDFX Core's structured model of the document.</li>
+  <li><strong>Bounding box:</strong> A rectangle describing an element's position and extent.</li>
+  <li><strong>Reflow:</strong> Recalculating text and content placement after content or dimensions change.</li>
+  <li><strong>Reconstruction:</strong> Rebuilding an affected region or page from extracted and inferred content.</li>
+  <li><strong>Native edit:</strong> A modification to existing PDF objects or content without rebuilding the affected region.</li>
+  <li><strong>Page template:</strong> Reusable page-level formatting such as margins, headers, footers, and columns.</li>
+  <li><strong>Source mapping:</strong> A reference from an IR element back to the original PDF object or content stream.</li>
+  <li><strong>Redaction:</strong> Secure removal of content, not merely visual covering.</li>
+</ul>
+
+<hr>
+
+<h2>29. Final product statement</h2>
+<p>PDFX Core aims to become a browser-based PDF editing engine that understands document structure, text, typography, images, tables, page layout, and pagination. Its main differentiator is hybrid editing: preserve the original document wherever possible and intelligently reconstruct affected content when necessary.</p>
+
+<p>The first release must prove reliable text editing and export on supported digitally generated PDFs. OCR, complex layout reconstruction, tables, images, and automatic pagination should be added through measured, testable milestones.</p>
+
+<p><strong>End of specification.</strong></p>
+
+</body>
+</html>

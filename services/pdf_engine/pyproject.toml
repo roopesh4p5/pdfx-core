@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdfx-engine"
+version = "0.1.0"
+description = "PDFX Core adapter-isolated PDF analysis, IR, geometry, and hybrid editing engine"
+requires-python = ">=3.9"
+dependencies = [
+  "pikepdf>=9.0",
+  "pdfplumber>=0.11",
+  "pypdfium2>=5.0",
+  "fonttools>=4.50",
+  "pydantic>=2.6",
+  "pillow>=10.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["pdfx*"]
